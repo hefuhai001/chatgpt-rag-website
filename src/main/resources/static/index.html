@@ -4,24 +4,31 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>企业智能知识库</title>
+
+    <!-- Tailwind v3 (CDN) -->
     <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+    <!-- Vue 3 (CDN, 含模板编译器) -->
+    <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+    <!-- Lucide 线性图标库 (CDN) -->
+    <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+
     <script>
         tailwind.config = {
             theme: {
                 extend: {
                     colors: {
                         primary: {
-                            DEFAULT: '#5e70f5',
-                            50: '#eef1fe',
-                            100: '#dfe4fd',
-                            200: '#c4ccfb',
-                            300: '#a1aef8',
-                            400: '#7f8ef7',
-                            500: '#5e70f5',
-                            600: '#4353e8',
-                            700: '#3742ce',
-                            800: '#2f39a6',
-                            900: '#2b3683'
+                            DEFAULT: '#407b43',
+                            50: '#f0f7f0',
+                            100: '#dcecdd',
+                            200: '#bcd9be',
+                            300: '#93c096',
+                            400: '#66a26a',
+                            500: '#407b43',
+                            600: '#356834',
+                            700: '#2c532e',
+                            800: '#264428',
+                            900: '#203923'
                         }
                     },
                     fontFamily: {
@@ -41,170 +48,244 @@
         }
     </script>
 </head>
-<body class="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 p-4 font-sans text-slate-800 antialiased sm:p-6">
 
-<!-- 背景氛围光斑 -->
-<div class="pointer-events-none absolute -left-24 -top-32 h-96 w-96 rounded-full bg-primary-400/25 blur-3xl"></div>
-<div class="pointer-events-none absolute -bottom-32 -right-24 h-[28rem] w-[28rem] rounded-full bg-primary-600/20 blur-3xl"></div>
-
-<div class="relative z-10 flex h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white/80 shadow-[0_24px_60px_-20px_rgba(94,112,245,0.35)] ring-1 ring-slate-900/5 backdrop-blur-xl">
-
-    <!-- 头部 -->
-    <header class="flex items-center gap-4 border-b border-white/20 bg-gradient-to-r from-primary-600 via-primary-500 to-primary-400 px-6 py-5 text-white">
-        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-2xl ring-1 ring-white/30 backdrop-blur">
-            🤖
-        </div>
-        <div class="min-w-0">
-            <h1 class="truncate text-lg font-semibold tracking-tight">企业智能知识库</h1>
-            <p class="mt-0.5 flex items-center gap-2 text-xs text-white/80">
-                <span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-300"></span>
-                基于 Spring AI + RAG 技术
-            </p>
-        </div>
-    </header>
-
-    <!-- 消息区 -->
-    <main id="chat-messages" class="flex-1 space-y-5 overflow-y-auto px-6 py-6">
-        <div class="flex animate-fade-up gap-3">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary-500 to-primary-700 text-base text-white shadow-sm">
-                🤖
-            </div>
-            <div class="max-w-[76%] whitespace-pre-line rounded-2xl rounded-tl-md bg-slate-100 px-4 py-3 text-[15px] leading-relaxed text-slate-700">
-                您好！我是企业智能助手，基于公司知识库为您解答问题。
-                您可以问我关于产品、服务、制度等任何问题 😊
-            </div>
-        </div>
-    </main>
-
-    <!-- 快捷提问 -->
-    <div class="flex flex-wrap gap-2 border-t border-slate-200/70 bg-white/60 px-6 py-3">
-        <button type="button" data-quick="产品保修期是多久？"
-                class="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs text-slate-500 transition hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-500 hover:text-white hover:shadow-md hover:shadow-primary-500/30">
-            产品保修期
-        </button>
-        <button type="button" data-quick="如何申请退款？"
-                class="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs text-slate-500 transition hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-500 hover:text-white hover:shadow-md hover:shadow-primary-500/30">
-            退款流程
-        </button>
-        <button type="button" data-quick="客服工作时间？"
-                class="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs text-slate-500 transition hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-500 hover:text-white hover:shadow-md hover:shadow-primary-500/30">
-            客服时间
-        </button>
-        <button type="button" data-quick="联系我们的方式"
-                class="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs text-slate-500 transition hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-500 hover:text-white hover:shadow-md hover:shadow-primary-500/30">
-            联系方式
-        </button>
-    </div>
-
-    <!-- 输入区 -->
-    <div class="flex items-center gap-3 border-t border-slate-200/70 bg-white/70 px-6 py-4">
-        <input id="message-input" type="text" autocomplete="off" placeholder="请输入您的问题..."
-               class="flex-1 rounded-full border border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-500/15 disabled:opacity-60">
-        <button id="send-btn" type="button"
-                class="shrink-0 rounded-full bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
-            发送
-        </button>
-    </div>
-
-</div>
+<body class="h-dvh overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
+<div id="app" class="h-full"></div>
 
 <script>
+    const { createApp, ref, nextTick } = Vue;
+
     const API_BASE = 'http://localhost:8080/api/rag';
+    const WELCOME_TEXT = '您好！我是企业智能助手，基于公司知识库为您解答问题。\n您可以问我关于产品、服务、制度等任何问题 😊';
 
-    const messagesEl = document.getElementById('chat-messages');
-    const inputEl = document.getElementById('message-input');
-    const sendBtn = document.getElementById('send-btn');
+    const app = createApp({
+        setup() {
+            const messages = ref([{ id: 1, role: 'bot', text: WELCOME_TEXT }]);
+            const input = ref('');
+            const sending = ref(false);
+            const listEl = ref(null);
+            const inputEl = ref(null);
+            let seq = 1;
 
-    // 事件绑定（替代行内 onclick）
-    sendBtn.addEventListener('click', sendMessage);
-    inputEl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') sendMessage();
+            const quicks = [
+                { icon: 'shield-check', label: '产品保修期', text: '产品保修期是多久？' },
+                { icon: 'rotate-ccw', label: '退款流程', text: '如何申请退款？' },
+                { icon: 'clock', label: '客服时间', text: '客服工作时间？' },
+                { icon: 'phone', label: '联系方式', text: '联系我们的方式' }
+            ];
+
+            const knowledge = [
+                { icon: 'database', label: '向量库', value: 'Milvus' },
+                { icon: 'layers', label: '集合', value: 'pdf_rag_collection' },
+                { icon: 'ruler', label: '向量维度', value: '1024' }
+            ];
+
+            async function scrollToBottom() {
+                await nextTick();
+                if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight;
+            }
+
+            function replaceMessage(id, text) {
+                const i = messages.value.findIndex((m) => m.id === id);
+                if (i > -1) messages.value[i] = { id, role: 'bot', text };
+            }
+
+            async function send(text) {
+                const question = (text ?? input.value).trim();
+                if (!question || sending.value) return;
+
+                messages.value.push({ id: ++seq, role: 'user', text: question });
+                input.value = '';
+                sending.value = true;
+
+                const loadingId = ++seq;
+                messages.value.push({ id: loadingId, role: 'bot', loading: true });
+                scrollToBottom();
+
+                try {
+                    const res = await fetch(`${API_BASE}/chat`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ question })
+                    });
+                    replaceMessage(loadingId, await res.text());
+                } catch (e) {
+                    replaceMessage(loadingId, '抱歉，服务暂时不可用，请稍后重试');
+                } finally {
+                    sending.value = false;
+                    scrollToBottom();
+                    inputEl.value?.focus();
+                }
+            }
+
+            function reset() {
+                messages.value = [{ id: ++seq, role: 'bot', text: WELCOME_TEXT }];
+                input.value = '';
+                inputEl.value?.focus();
+            }
+
+            return { messages, input, sending, listEl, inputEl, quicks, knowledge, send, reset };
+        },
+
+        template: `
+        <div class="flex h-full w-full">
+
+            <!-- ==================== 侧边栏 ==================== -->
+            <aside class="hidden w-72 shrink-0 flex-col bg-slate-900 md:flex">
+
+                <div class="flex items-center gap-3 px-6 py-6">
+                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-lg shadow-primary-500/30">
+                        <span v-icon="'bot'" class="inline-flex h-6 w-6 [&>svg]:h-full [&>svg]:w-full"></span>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="truncate text-sm font-semibold text-white">企业智能知识库</p>
+                        <p class="truncate text-xs text-slate-400">Spring AI · RAG</p>
+                    </div>
+                </div>
+
+                <div class="px-4">
+                    <button @click="reset" type="button"
+                            class="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary-500 to-primary-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 transition hover:brightness-110 active:scale-[.98]">
+                        <span v-icon="'plus'" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
+                        新对话
+                    </button>
+                </div>
+
+                <nav class="mt-8 flex-1 overflow-y-auto px-4 pb-4">
+                    <p class="px-2 text-[11px] font-semibold uppercase tracking-widest text-slate-500">快捷提问</p>
+                    <ul class="mt-3 space-y-1">
+                        <li v-for="q in quicks" :key="q.text">
+                            <button type="button" @click="send(q.text)"
+                                    class="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-white/5 hover:text-white">
+                                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-primary-300 transition group-hover:bg-primary-500 group-hover:text-white">
+                                    <span v-icon="q.icon" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
+                                </span>
+                                {{ q.label }}
+                            </button>
+                        </li>
+                    </ul>
+                </nav>
+
+                <div class="border-t border-white/5 px-6 py-5">
+                    <p class="text-[11px] font-semibold uppercase tracking-widest text-slate-500">知识库</p>
+                    <dl class="mt-3 space-y-2 text-xs">
+                        <div v-for="k in knowledge" :key="k.label" class="flex items-center justify-between gap-3">
+                            <dt class="flex shrink-0 items-center gap-1.5 text-slate-400">
+                                <span v-icon="k.icon" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
+                                {{ k.label }}
+                            </dt>
+                            <dd class="truncate text-slate-200">{{ k.value }}</dd>
+                        </div>
+                    </dl>
+                    <div class="mt-4 flex items-center gap-2 text-xs text-slate-400">
+                        <span class="inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
+                        服务运行中
+                    </div>
+                </div>
+            </aside>
+
+            <!-- ==================== 主区域 ==================== -->
+            <div class="relative flex min-w-0 flex-1 flex-col bg-slate-50">
+
+                <div class="pointer-events-none absolute -left-24 top-8 h-80 w-80 rounded-full bg-primary-400/20 blur-3xl"></div>
+                <div class="pointer-events-none absolute -right-28 bottom-0 h-96 w-96 rounded-full bg-primary-600/10 blur-3xl"></div>
+
+                <!-- 顶栏 -->
+                <header class="relative z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/70 px-6 backdrop-blur-xl lg:px-10">
+                    <div class="flex min-w-0 items-center gap-3">
+                        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-white md:hidden">
+                            <span v-icon="'bot'" class="inline-flex h-5 w-5 [&>svg]:h-full [&>svg]:w-full"></span>
+                        </div>
+                        <div class="min-w-0">
+                            <h1 class="truncate text-base font-semibold tracking-tight text-slate-800">智能问答</h1>
+                            <p class="hidden truncate text-xs text-slate-400 sm:block">基于文档知识库的检索增强生成</p>
+                        </div>
+                    </div>
+                    <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-primary-200 bg-primary-50 px-3 py-1.5 text-xs font-medium text-primary-700">
+                        <span v-icon="'cpu'" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
+                        qwen-plus
+                    </span>
+                </header>
+
+                <!-- 消息区 -->
+                <main ref="listEl" class="relative z-10 flex-1 space-y-6 overflow-y-auto px-6 py-8 lg:px-10">
+                    <div v-for="m in messages" :key="m.id"
+                         class="mx-auto flex w-full max-w-4xl animate-fade-up gap-3"
+                         :class="m.role === 'user' ? 'flex-row-reverse' : ''">
+
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm"
+                             :class="m.role === 'user' ? 'bg-amber-400 text-white' : 'bg-gradient-to-br from-primary-500 to-primary-700 text-white'">
+                            <span v-icon="m.role === 'user' ? 'user' : 'bot'" class="inline-flex h-5 w-5 [&>svg]:h-full [&>svg]:w-full"></span>
+                        </div>
+
+                        <!-- 加载中 -->
+                        <div v-if="m.loading" class="flex items-center gap-1.5 rounded-2xl rounded-tl-md bg-white px-5 py-4 ring-1 ring-slate-200">
+                            <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400"></span>
+                            <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.15s]"></span>
+                            <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.3s]"></span>
+                        </div>
+
+                        <!-- 气泡 -->
+                        <div v-else
+                             class="max-w-[78%] whitespace-pre-line rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed"
+                             :class="m.role === 'user' ? 'rounded-tr-md bg-primary-500 text-white shadow-md shadow-primary-500/25' : 'rounded-tl-md bg-white text-slate-700 ring-1 ring-slate-200'">
+                            {{ m.text }}
+                        </div>
+                    </div>
+                </main>
+
+                <!-- 输入区 -->
+                <div class="relative z-10 shrink-0 border-t border-slate-200/80 bg-white/70 px-6 py-5 backdrop-blur-xl lg:px-10">
+                    <div class="mx-auto w-full max-w-4xl">
+
+                        <!-- 移动端快捷提问 -->
+                        <div class="mb-3 flex flex-wrap gap-2 md:hidden">
+                            <button v-for="q in quicks" :key="q.text" type="button" @click="send(q.text)"
+                                    class="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs text-slate-500 transition hover:border-primary-400 hover:bg-primary-500 hover:text-white">
+                                <span v-icon="q.icon" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
+                                {{ q.label }}
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-3">
+                            <input ref="inputEl" v-model="input" @keydown.enter="send()" :disabled="sending"
+                                   type="text" autocomplete="off" placeholder="请输入您的问题..."
+                                   class="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-[15px] text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-500/15 disabled:opacity-60">
+                            <button @click="send()" :disabled="sending" type="button"
+                                    class="flex shrink-0 items-center gap-2 rounded-2xl bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-4 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
+                                <span class="hidden sm:inline">发送</span>
+                                <span v-icon="'send'" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
+                            </button>
+                        </div>
+
+                        <p class="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+                            <span v-icon="'info'" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
+                            回答基于已导入的文档内容生成，重要信息请人工核实
+                        </p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        `
     });
-    document.querySelectorAll('[data-quick]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            inputEl.value = btn.dataset.quick;
-            sendMessage();
-        });
-    });
 
-    async function sendMessage() {
-        const msg = inputEl.value.trim();
-        if (!msg) return;
+    // 线性图标指令：把 data-lucide 占位符交给 Lucide 渲染成 SVG
+    function drawIcon(el, name) {
+        el.innerHTML = '<i data-lucide="' + name + '"></i>';
+        window.lucide?.createIcons();
+    }
 
-        inputEl.disabled = true;
-        sendBtn.disabled = true;
-
-        addMessage(msg, 'user');
-        inputEl.value = '';
-        const loadingId = addLoading();
-
-        try {
-            const res = await fetch(`${API_BASE}/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question: msg })
-            });
-            const responseText = await res.text();
-            removeMessage(loadingId);
-            addMessage(responseText, 'bot');
-        } catch (e) {
-            removeMessage(loadingId);
-            addMessage('抱歉，服务暂时不可用，请稍后重试', 'bot');
+    app.directive('icon', {
+        mounted(el, binding) {
+            drawIcon(el, binding.value);
+        },
+        updated(el, binding) {
+            if (binding.value !== binding.oldValue) drawIcon(el, binding.value);
         }
+    });
 
-        inputEl.disabled = false;
-        sendBtn.disabled = false;
-        inputEl.focus();
-    }
-
-    const AVATAR = {
-        bot: 'bg-gradient-to-br from-primary-500 to-primary-700 text-white',
-        user: 'bg-amber-400 text-white'
-    };
-    const BUBBLE = {
-        bot: 'bg-slate-100 text-slate-700 rounded-tl-md whitespace-pre-line',
-        user: 'bg-primary-500 text-white rounded-tr-md shadow-sm shadow-primary-500/25'
-    };
-    const FACE = { bot: '🤖', user: '👤' };
-
-    function addMessage(content, type) {
-        const div = document.createElement('div');
-        div.className = `flex animate-fade-up gap-3 ${type === 'user' ? 'flex-row-reverse' : ''}`;
-        div.innerHTML = `
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base shadow-sm ${AVATAR[type]}">
-                ${FACE[type]}
-            </div>
-            <div class="max-w-[76%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed ${BUBBLE[type]}">
-                ${content}
-            </div>
-        `;
-        messagesEl.appendChild(div);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
-
-    function addLoading() {
-        const id = 'loading-' + Date.now();
-        const div = document.createElement('div');
-        div.id = id;
-        div.className = 'flex animate-fade-up gap-3';
-        div.innerHTML = `
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary-500 to-primary-700 text-base text-white shadow-sm">
-                🤖
-            </div>
-            <div class="flex items-center gap-1.5 rounded-2xl rounded-tl-md bg-slate-100 px-4 py-4">
-                <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400"></span>
-                <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.15s]"></span>
-                <span class="h-2 w-2 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.3s]"></span>
-            </div>
-        `;
-        messagesEl.appendChild(div);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-        return id;
-    }
-
-    function removeMessage(id) {
-        document.getElementById(id)?.remove();
-    }
+    app.mount('#app');
 </script>
 </body>
 </html>
