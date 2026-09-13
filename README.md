@@ -1,57 +1,102 @@
-# RAG Demo - 企业智能知识库问答系统
+# 企业智能知识库 · RAG 问答系统
 
-基于 **Spring Boot 3 + Spring AI + Milvus + 通义千问 (Qwen)** 构建的 RAG（检索增强生成）智能问答系统。
+基于 **Spring Boot 3 + 通义千问 (Qwen) + Milvus** 构建的 RAG（检索增强生成）知识库问答系统。
+上传 PDF 文档后自动解析、分块、向量化并写入 Milvus，之后即可基于文档内容进行问答。
+
+---
+
+## 界面预览
+
+<p align="center">
+  <img src="public/screenshot-desktop.png" alt="桌面端界面" width="70%" />
+</p>
+<p align="center">
+  <img src="public/screenshot-mobile.png" alt="移动端界面" width="25%" />
+</p>
+
+---
+
+## 功能特性
+
+- **文档管理**：浏览器拖拽/点击上传 PDF，自动解析 → 分块 → 向量化 → 入库；支持文档列表、单篇删除、清空知识库
+- **知识库问答**：问题向量化 → Milvus 相似度检索 → 拼接上下文 → 大模型生成答案（严格基于文档内容作答）
+- **自动建表**：启动时自动检查并创建 Milvus 集合；schema 变更时自动重建
+- **零构建前端**：Tailwind + Vue 3 + Lucide 全部走 CDN，改完页面直接刷新即可
+- **密钥外置**：大模型相关配置统一放在 `.env`，`application.yml` 中不含任何密钥，可安全提交
+
+---
 
 ## 系统架构
 
 ```
-用户提问 ──▶ 通义千问 Embedding ──▶ Milvus 向量检索 ──▶ 拼接 Prompt ──▶ 通义千问 LLM ──▶ 回答
-                                            ▲
-PDF文档 ──▶ PDFBox 解析 ──▶ 文本分块 ──▶ 通义千问 Embedding ──▶ 存入 Milvus
+                       ┌──────────────────────────────┐
+用户提问 ──▶ 向量化 ──▶ │  Milvus 相似度检索 (TopK=3)   │ ──▶ 拼接 Prompt ──▶ qwen-plus ──▶ 回答
+                       └──────────────────────────────┘
+                                      ▲
+PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ 向量化 ──▶ 存入 Milvus(带 source 标记)
 ```
+
+---
 
 ## 技术栈
 
-| 组件                 | 技术                                                         |
-| -------------------- | ------------------------------------------------------------ |
-| **开发框架**         | Spring Boot 3.4.13 + Java 17                                 |
-| **大模型**           | 通义千问 (qwen-plus / text-embedding-v3) — 通过阿里云 Dashscope API |
-| **向量数据库**       | Milvus 2.x（存储文档向量，支持语义检索）                     |
-| **文档解析**         | Apache PDFBox 2.0.30（解析 PDF 为纯文本）                    |
-| **API 文档**         | Knife4j 4.5.0（基于 Swagger/OpenAPI 3）                      |
-| **前端界面**         | 静态 HTML 页面，内置聊天 UI                                  |
-| **构建工具**         | Maven                                                        |
+| 组件 | 技术 |
+| ---- | ---- |
+| 开发框架 | Spring Boot 3.4.13 + Java 17 |
+| 大模型 | 通义千问 `qwen-plus`（对话）、`text-embedding-v4`（1024 维向量） |
+| 模型调用 | `com.openai:openai-java` 4.28.0，走 DashScope 的 OpenAI 兼容协议 |
+| 向量数据库 | Milvus `v2.5.4`（`milvus-sdk-java` 2.4.0） |
+| 文档解析 | Apache PDFBox 2.0.30 |
+| API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
+| 前端 | 静态 HTML + Tailwind CSS v3 + Vue 3 + Lucide 图标（全部 CDN，无构建步骤） |
+| 构建工具 | Maven |
+
+---
 
 ## 快速开始
 
 ### 前置条件
 
 1. **JDK 17+**
-2. **Milvus 向量数据库**（安装见下方）
-3. **阿里云通义千问 API Key**（[开通 Dashscope](https://help.aliyun.com/zh/dashscope/dev/activate-dashscope)）
+2. **Docker**（用于运行 Milvus；本项目的 Milvus 容器跑在 WSL 里）
+3. **阿里云百炼（DashScope）API Key** —— [开通地址](https://help.aliyun.com/zh/dashscope/dev/activate-dashscope)
 
-### 安装 Milvus
+### 第一步：启动 Milvus
 
-Milvus 是一个高性能向量数据库，用于存储文档嵌入向量和语义检索。
-
-- **官方安装文档**：[Milvus 安装指南](https://milvus-io.github.io/milvus-docs/v2.3.0/install-milvus.html)
-- **推荐方式**：使用 Docker Compose 快速部署
+项目提供了启动脚本 `milvus/run.sh`，采用**单容器 + 内置 etcd + 本地存储**的轻量部署方式，不需要额外起 etcd / MinIO：
 
 ```bash
-# 下载 docker-compose.yml
-wget https://github.com/milvus-io/milvus/releases/download/v2.3.0/milvus-standalone-docker-compose.yml -O docker-compose.yml
-
-# 启动 Milvus
-docker-compose up -d
+# 在项目根目录执行
+bash milvus/run.sh
 ```
 
-### 配置
+脚本做的事：
 
-**大模型相关密钥统一放在项目根目录的 `.env` 文件里，不要写进 `application.yml`**，避免误提交泄露。
+| 项 | 值 |
+| -- | -- |
+| 镜像 | `milvusdb/milvus:v2.5.4` |
+| 容器名 | `milvus-standalone` |
+| 端口 | `19530`（服务）、`9091`（指标/健康检查）、`2379`（etcd） |
+| 数据目录 | `milvus/volumes/milvus`（已加入 `.gitignore`） |
+| 环境变量 | `ETCD_USE_EMBED=true`、`COMMON_STORAGETYPE=local`、`DEPLOY_MODE=STANDALONE` |
+
+> **注意**：`v2.5.x` 镜像的 `CMD` 是空的，所以启动命令末尾**必须显式带 `milvus run standalone`**，
+> 否则 `tini` 收不到要执行的命令，容器会打印 usage 后直接退出（退出码 1）。
+
+启动后确认健康状态：
+
+```bash
+docker ps --filter name=milvus-standalone      # STATUS 应为 Up (healthy)
+curl -s http://localhost:9091/healthz          # 期望 OK
+```
+
+### 第二步：配置 API Key
+
+**大模型相关配置统一放在项目根目录的 `.env` 里，不要写进 `application.yml`**，避免误提交泄露。
 
 ```bash
 # 1. 复制模板
-cp .env.example .env        # Windows: copy .env.example .env
+cp .env.example .env          # Windows: copy .env.example .env
 
 # 2. 编辑 .env，填入自己的 API Key
 ```
@@ -65,22 +110,31 @@ DASHSCOPE_LLM_MODEL=qwen-plus
 DASHSCOPE_EMBEDDING_MODEL=text-embedding-v4
 ```
 
-`application.yml` 中**不含任何密钥**，只保留占位符与默认值，可以安全提交：
+`application.yml` 通过 Spring Boot 原生的配置导入能力读取它（无需任何额外依赖）：
 
 ```yaml
 spring:
   config:
-    # 把 .env 当作 properties 文件导入；optional: 表示文件不存在也不报错
-    import: optional:file:.env[.properties]
+    import: optional:file:.env[.properties]   # optional: 文件不存在也不报错
+  servlet:
+    multipart:
+      max-file-size: 50MB                     # 上传 PDF 大小上限
+      max-request-size: 50MB
+
+milvus:
+  uri: http://localhost:19530
+  token: root:Milvus
+  collection-name: pdf_rag_collection
+  vector-dim: 1024                            # 必须与 embedding 模型输出维度一致
 
 dashscope:
-  api-key: ${DASHSCOPE_API_KEY:}   # 必填，无默认值
+  api-key: ${DASHSCOPE_API_KEY:}              # 必填，无默认值
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
   llm-model: ${DASHSCOPE_LLM_MODEL:qwen-plus}
   embedding-model: ${DASHSCOPE_EMBEDDING_MODEL:text-embedding-v4}
 ```
 
-配置项与默认值：
+配置项对照：
 
 | 配置项 | `.env` 变量 | 默认值 |
 | ------ | ----------- | ------ |
@@ -89,89 +143,222 @@ dashscope:
 | `dashscope.llm-model` | `DASHSCOPE_LLM_MODEL` | `qwen-plus` |
 | `dashscope.embedding-model` | `DASHSCOPE_EMBEDDING_MODEL` | `text-embedding-v4` |
 
-> 取值优先级：系统环境变量 / `.env` > `application.yml` 里的默认值。
-> 都不配置时应用启动会直接报错提示，避免带着空 Key 运行。
+> 取值优先级：系统环境变量 / `.env` > `application.yml` 中的默认值。
+> 都没配置时应用启动会直接报错提示，不会带着空 Key 运行。
 
-### 启动
+### 第三步：启动应用
 
 ```bash
-# 编译运行
 mvn spring-boot:run
 ```
 
-启动后访问：**http://localhost:8080** 即可看到聊天界面。
+启动成功后访问 **http://localhost:8080** 即可看到界面。
+接口文档：**http://localhost:8080/doc.html**（Knife4j）。
+
+---
+
+## 使用说明
+
+页面顶部（桌面端在左侧边栏）有两个导航：
+
+### 智能问答
+
+- 输入问题后回车或点发送
+- 输入框上方有一排灰色小字提示（「试试问」），点击可直接发起对应提问
+- 回答严格基于已入库文档内容生成，检索不到时模型会说明文档中未提及
+
+### 文档管理
+
+- **上传**：点击虚线框选择 PDF，或直接把文件拖进去；上传过程会显示解析状态
+- **列表**：展示文件名、分块数、大小、上传时间
+- **删除**：删除单篇文档，会同时移除它在 Milvus 中的全部分块
+- **清空**：一键清空整个知识库（不可恢复，有二次确认）
+
+---
 
 ## API 接口
 
-### 1. 导入 PDF 文档
-
-将 PDF 文档解析、向量化后存入 Milvus 知识库。
-
-```
-GET /api/rag/import?path=D:/docs/your-document.pdf
-```
-
-| 参数 | 类型 | 说明 |
+| 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
-| path | String | PDF 文件本地绝对路径 |
+| `POST` | `/api/rag/documents` | 上传 PDF（`multipart/form-data`，字段名 `file`），解析并入库 |
+| `GET` | `/api/rag/documents` | 已入库文档列表 |
+| `DELETE` | `/api/rag/documents/{id}` | 删除指定文档及其全部分块 |
+| `DELETE` | `/api/rag/documents` | 清空知识库 |
+| `POST` | `/api/rag/chat` | RAG 问答 |
+| `GET` | `/api/rag/import` | 按**服务器本地路径**导入 PDF（兼容旧用法） |
 
-### 2. RAG 问答
+### 示例
 
-基于已导入的知识库进行问答。
+上传 PDF：
 
+```bash
+curl -X POST -F "file=@D:/docs/manual.pdf;type=application/pdf" \
+  http://localhost:8080/api/rag/documents
 ```
-POST /api/rag/chat
-Content-Type: application/json
 
+```json
 {
-    "question": "产品的保修期是多久？"
+  "id": "a81b8c15-49f1-428f-a4ee-4950cbcc19e6",
+  "fileName": "manual.pdf",
+  "chunkCount": 36,
+  "sizeBytes": 1147946,
+  "uploadedAt": "2026-09-13T17:50:48.127886800+08:00"
 }
 ```
+
+按本地路径导入（注意参数是**服务器上**的路径）：
+
+```bash
+curl "http://localhost:8080/api/rag/import?path=D:/docs/manual.pdf"
+```
+
+问答：
+
+```bash
+curl -X POST http://localhost:8080/api/rag/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question":"产品的保修期是多久？"}'
+```
+
+---
 
 ## RAG 工作流程
 
 ### 数据导入阶段
 
-1. **PDF 解析** — 使用 PDFBox 将 PDF 文档读取为纯文本
-2. **文本分块** — 按固定长度（512 字符）对文本进行切分
-3. **向量化** — 调用通义千问 `text-embedding-v3` 模型将每个文本块转为 1024 维向量
-4. **存入 Milvus** — 将向量及原始文本存入 Milvus 集合
+1. **PDF 解析** —— PDFBox 按位置顺序抽取纯文本
+2. **文本分块** —— 固定长度 512 字符切分，块之间无重叠
+3. **向量化** —— 调用 `text-embedding-v4` 将每个分块转为 1024 维向量
+4. **入库** —— 向量、原文、来源文件名一起写入 Milvus；同时在文档登记表记录元数据
 
 ### 问答阶段
 
-1. **问题向量化** — 将用户问题转为向量
-2. **向量检索** — 在 Milvus 中检索与问题最相似的 Top-K 文本块
-3. **Prompt 拼接** — 将检索到的文档上下文与问题组装成提示词
-4. **LLM 生成** — 调用通义千问 (`qwen-plus`) 生成最终回答，确保答案基于提供的文档内容
+1. **问题向量化** —— 同样用 `text-embedding-v4`
+2. **相似度检索** —— 在 Milvus 中按 COSINE 相似度取 TopK=3 的文本块
+3. **Prompt 拼接** —— 把检索到的文档内容与用户问题组进提示词，要求模型不得编造
+4. **生成回答** —— 调用 `qwen-plus` 输出最终答案
+
+---
+
+## 数据模型
+
+### Milvus 集合 `pdf_rag_collection`
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `id` | Int64 | 主键，`autoID` |
+| `text` | VarChar(2000) | 文本分块内容 |
+| `source` | VarChar(512) | 来源文件名，用于按文档删除 |
+| `vector` | FloatVector(1024) | 文本向量 |
+
+索引：`vector` 字段使用 `AUTOINDEX` + `COSINE` 度量。
+
+> 启动时 `MilvusUtil` 会调用 `describeCollection` 检查 `source` 字段是否存在，
+> **schema 不匹配时会自动删除并重建集合**（该集合内的数据会清空，需要重新上传文档）。
+
+### 文档登记表 `data/documents.json`
+
+Milvus 只能存向量，无法直接回答"有哪些文档"，因此单独维护一份 JSON 登记表：
+
+```json
+[
+  {
+    "id": "a81b8c15-49f1-428f-a4ee-4950cbcc19e6",
+    "fileName": "manual.pdf",
+    "chunkCount": 36,
+    "sizeBytes": 1147946,
+    "uploadedAt": "2026-09-13T17:50:48.127886800+08:00"
+  }
+]
+```
+
+该目录已加入 `.gitignore`。
+
+---
 
 ## 项目结构
 
 ```
-rag-demo/
+chatgpt-rag-website/
+├── milvus/
+│   ├── run.sh                     # Milvus 单容器启动脚本
+│   ├── embedEtcd.yaml             # 内置 etcd 配置
+│   ├── user.yaml                  # Milvus 配置覆盖（默认空）
+│   └── volumes/                   # Milvus 数据目录（gitignore）
+├── data/
+│   └── documents.json             # 已入库文档登记表（gitignore）
 ├── src/main/java/cn/pottercoding/
 │   ├── RagDemoApplication.java    # 启动类
-│   ├── config/
-│   │   └── WebConfig.java         # CORS 跨域配置
-│   ├── controller/
-│   │   └── RagController.java     # REST API 接口
+│   ├── config/WebConfig.java      # CORS 跨域配置
+│   ├── controller/RagController.java   # REST 接口
+│   ├── model/DocumentMeta.java         # 文档元数据 record
 │   ├── service/
-│   │   └── RagService.java        # RAG 核心业务逻辑
+│   │   ├── RagService.java             # RAG 核心业务逻辑
+│   │   └── DocumentRegistry.java       # 文档登记表（JSON 持久化）
 │   └── utils/
-│       ├── MilvusUtil.java        # Milvus 向量数据库操作
-│       ├── PdfReaderUtil.java     # PDF 文件解析
-│       ├── QianWenUtil.java       # 通义千问 LLM & Embedding
-│       └── TextSplitterUtil.java  # 文本分块工具
+│       ├── MilvusUtil.java             # Milvus 集合管理 / 写入 / 检索 / 删除
+│       ├── PdfReaderUtil.java          # PDF 解析（支持路径与输入流）
+│       ├── QianWenUtil.java            # 通义千问 对话 & Embedding
+│       └── TextSplitterUtil.java       # 文本分块
 ├── src/main/resources/
-│   ├── application.yml            # 应用配置
-│   └── static/
-│       └── index.html             # 聊天界面
-└── pom.xml                        # Maven 依赖配置
+│   ├── application.yml            # 应用配置（不含密钥）
+│   └── static/index.html          # 前端页面（Vue + Tailwind + Lucide）
+├── .env.example                   # 环境变量模板
+├── .env                           # 真实密钥（gitignore）
+└── pom.xml
 ```
+
+---
+
+## 常见问题
+
+### 上传成功但接口返回 500
+
+多半是 Jackson 版本被锁死导致。Spring Boot 3.4 / Spring Framework 6.2 需要 **Jackson 2.18+**，
+如果在 `pom.xml` 中显式指定了 `2.15.x` 之类的旧版本，会抛：
+
+```
+java.lang.NoSuchMethodError: 'PropertyName PropertyName.merge(PropertyName, PropertyName)'
+```
+
+**解决**：不要显式声明 Jackson 版本，交给 Spring Boot 统一管理（`spring-boot-starter-web` 已自带）。
+
+### 写入 Milvus 报 `rate limit exceeded[rate=0]`
+
+这是 **Milvus 镜像本身的问题**，不是应用或配额配置问题。`milvusdb/milvus:v3.0-beta` 的流式 WAL
+producer 限流器初值为 0，导致所有 insert 在写 WAL 阶段就被拒绝。
+
+**解决**：换成稳定版镜像（本项目使用 `milvusdb/milvus:v2.5.4`，见 `milvus/run.sh`）。
+
+### 启动报 `Load collection timeout`
+
+集合元数据与底层存储不一致（例如存储文件丢失），导致 querynode 反复加载失败。
+最直接的处理方式是删除该集合让应用重建：
+
+```bash
+curl -X POST http://localhost:19530/v2/vectordb/collections/drop \
+  -H "Content-Type: application/json" \
+  -d '{"collectionName":"pdf_rag_collection"}'
+```
+
+然后重启应用，会自动创建新集合（原有文档需重新上传）。
+
+### 启动报「未配置通义千问 API Key」
+
+`.env` 缺失或 `DASHSCOPE_API_KEY` 为空。按"第二步：配置 API Key"补齐。
+
+### 检索不到刚上传的内容
+
+确认上传返回的 `chunkCount > 0`（PDF 为扫描件/图片时可能解析不出文本），
+且 `milvus.vector-dim` 与 `EMBEDDING_MODEL` 的输出维度一致。
+
+---
 
 ## 注意事项
 
-- **API Key 安全**：生产环境中请勿将 API Key 硬编码在代码中，建议通过环境变量或配置中心管理
-- **Milvus 集合**：系统启动时会自动检查并创建 Milvus 集合，无需手动操作
-- **向量维度**：Milvus 集合的向量维度（1024）需与 Embedding 模型输出维度一致
-- **文本分块**：当前采用固定长度分块（512 字符），可根据文档类型调整分块大小和重叠策略
-- **CORS 配置**：已开启跨域支持，方便前端开发和调试
+- **API Key 安全**：真实 Key 只放 `.env`，该文件已被 `.gitignore` 忽略；`.env.example` 只放占位符可正常提交
+- **向量维度**：`milvus.vector-dim`（1024）必须与 embedding 模型输出维度一致；更换模型需同步修改并重建集合
+- **同名文件**：重复上传同名 PDF 会先清除旧数据再写入，避免知识库出现重复内容
+- **删除语义**：删除文档按 `source`（文件名）过滤删除，会移除该文档的全部分块
+- **分块策略**：当前是固定 512 字符、无重叠的简单切分，可按文档类型调整
+- **CORS**：`WebConfig` 中已放开跨域，生产环境请收敛为具体域名
