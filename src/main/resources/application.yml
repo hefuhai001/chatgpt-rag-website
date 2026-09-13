@@ -6,6 +6,11 @@ spring:
     # 把项目根目录的 .env 当作 properties 文件导入（.env 已被 .gitignore 忽略）
     # optional: 前缀表示文件不存在时也不报错
     import: optional:file:.env[.properties]
+  servlet:
+    multipart:
+      # 允许上传的 PDF 大小上限
+      max-file-size: 50MB
+      max-request-size: 50MB
 
 # Milvus 配置
 milvus:

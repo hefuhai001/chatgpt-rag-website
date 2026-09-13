@@ -7,12 +7,16 @@ import io.milvus.v2.common.DataType;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.AddFieldReq;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
+import io.milvus.v2.service.collection.request.DescribeCollectionReq;
+import io.milvus.v2.service.collection.request.DropCollectionReq;
 import io.milvus.v2.service.collection.request.GetLoadStateReq;
 import io.milvus.v2.service.collection.request.HasCollectionReq;
 import io.milvus.v2.service.collection.request.LoadCollectionReq;
+import io.milvus.v2.service.collection.response.DescribeCollectionResp;
+import io.milvus.v2.service.vector.request.DeleteReq;
 import io.milvus.v2.service.vector.request.InsertReq;
 import io.milvus.v2.service.vector.request.SearchReq;
-import io.milvus.v2.service.vector.response.InsertResp;
+import io.milvus.v2.service.vector.response.DeleteResp;
 import io.milvus.v2.service.vector.response.SearchResp;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +40,11 @@ public class MilvusUtil {
     @Value("${milvus.vector-dim}")
     private int vectorDim;
 
+    /**
+     * 文档来源（文件名）字段名，用于按文档删除
+     */
+    public static final String SOURCE_FIELD = "source";
+
     private MilvusClientV2 milvusClient;
 
     /**
@@ -51,28 +60,44 @@ public class MilvusUtil {
 
         milvusClient = new MilvusClientV2(connectConfig);
 
-        createCollectionIfAbsent();
+        ensureCollection();
     }
 
     /**
-     * 集合不存在时才创建；已存在则确保其处于已加载状态。
-     * 避免每次启动都重复触发创建/加载，导致加载超时。
+     * 确保集合存在、schema 正确且处于已加载状态：
+     * 1. 不存在  -> 创建
+     * 2. 存在但缺少 source 字段（旧版 schema）-> 删除后按新 schema 重建
+     * 3. 存在且 schema 正确 -> 直接加载
      */
-    private void createCollectionIfAbsent() {
+    private void ensureCollection() {
         Boolean exists = milvusClient.hasCollection(HasCollectionReq.builder()
                 .collectionName(collectionName)
                 .build());
 
-        if (Boolean.TRUE.equals(exists)) {
-            System.out.println("[Milvus] collection already exists, ensure loaded: " + collectionName);
-            milvusClient.loadCollection(LoadCollectionReq.builder()
-                    .collectionName(collectionName)
-                    .build());
+        if (!Boolean.TRUE.equals(exists)) {
+            System.out.println("[Milvus] creating collection: " + collectionName);
+            createCollection();
             return;
         }
 
-        System.out.println("[Milvus] creating collection: " + collectionName);
-        createCollection();
+        DescribeCollectionResp desc = milvusClient.describeCollection(DescribeCollectionReq.builder()
+                .collectionName(collectionName)
+                .build());
+        List<String> fieldNames = desc.getFieldNames();
+
+        if (fieldNames == null || !fieldNames.contains(SOURCE_FIELD)) {
+            System.out.println("[Milvus] schema outdated (missing '" + SOURCE_FIELD + "'), recreating: " + collectionName);
+            milvusClient.dropCollection(DropCollectionReq.builder()
+                    .collectionName(collectionName)
+                    .build());
+            createCollection();
+            return;
+        }
+
+        System.out.println("[Milvus] collection already exists, ensure loaded: " + collectionName);
+        milvusClient.loadCollection(LoadCollectionReq.builder()
+                .collectionName(collectionName)
+                .build());
     }
 
     /**
@@ -100,7 +125,14 @@ public class MilvusUtil {
                 .maxLength(2000)
                 .build());
 
-        // 字段3：向量
+        // 字段3：来源文件名（用于按文档管理/删除）
+        schema.addField(AddFieldReq.builder()
+                .fieldName(SOURCE_FIELD)
+                .dataType(DataType.VarChar)
+                .maxLength(512)
+                .build());
+
+        // 字段4：向量
         schema.addField(AddFieldReq.builder()
                 .fieldName("vector")
                 .dataType(DataType.FloatVector)
@@ -138,12 +170,15 @@ public class MilvusUtil {
 
     /**
      * 插入文本+向量到Milvus
+     *
+     * @param source 来源文件名，用于后续按文档删除
      */
-    public void insertData(String text, List<Float> vector) {
+    public void insertData(String text, List<Float> vector, String source) {
         List<JSONObject> data = new ArrayList<>();
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("text", text);
         jsonObject.put("vector", vector);
+        jsonObject.put(SOURCE_FIELD, source);
         data.add(jsonObject);
 
         InsertReq insertReq = InsertReq.builder()
@@ -151,8 +186,40 @@ public class MilvusUtil {
                 .data(data)
                 .build();
 
-        InsertResp insertResp = milvusClient.insert(insertReq);
-        System.out.println(insertResp);
+        milvusClient.insert(insertReq);
+    }
+
+    /**
+     * 按来源文件名删除该文档的所有分块
+     *
+     * @return 删除的行数
+     */
+    public long deleteBySource(String source) {
+        DeleteResp resp = milvusClient.delete(DeleteReq.builder()
+                .collectionName(collectionName)
+                .filter(SOURCE_FIELD + " == \"" + escapeFilterValue(source) + "\"")
+                .build());
+        return resp.getDeleteCnt();
+    }
+
+    /**
+     * 清空集合中的所有数据
+     *
+     * @return 删除的行数
+     */
+    public long deleteAll() {
+        DeleteResp resp = milvusClient.delete(DeleteReq.builder()
+                .collectionName(collectionName)
+                .filter("id >= 0")
+                .build());
+        return resp.getDeleteCnt();
+    }
+
+    /**
+     * 转义 Milvus 过滤表达式中的字符串字面量
+     */
+    private String escapeFilterValue(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     /**
