@@ -1,0 +1,17 @@
+server:
+  port: 8080
+
+# Milvus 配置
+milvus:
+  uri: http://localhost:19530
+  token: root:Milvus
+  collection-name: pdf_rag_collection
+  vector-dim: 1024  # Embedding向量维度
+
+# 通义千问（DashScope）配置
+# 语法 ${环境变量:默认值}：优先读环境变量，未设置时使用冒号后的默认值
+dashscope:
+  api-key: ${DASHSCOPE_API_KEY:}                                                      # 必填，无默认值，未配置启动会报错
+  base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+  llm-model: ${DASHSCOPE_LLM_MODEL:qwen-plus}
+  embedding-model: ${DASHSCOPE_EMBEDDING_MODEL:text-embedding-v4}
