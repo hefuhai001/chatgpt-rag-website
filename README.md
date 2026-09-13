@@ -47,19 +47,32 @@ docker-compose up -d
 
 ### 配置
 
-编辑 `src/main/resources/application.yml`：
+**大模型相关密钥统一放在项目根目录的 `.env` 文件里，不要写进 `application.yml`**，避免误提交泄露。
+
+```bash
+# 1. 复制模板
+cp .env.example .env        # Windows: copy .env.example .env
+
+# 2. 编辑 .env，填入自己的 API Key
+```
+
+`.env`（**已被 `.gitignore` 忽略，不会提交**）：
+
+```dotenv
+DASHSCOPE_API_KEY=sk-your-dashscope-api-key
+DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+DASHSCOPE_LLM_MODEL=qwen-plus
+DASHSCOPE_EMBEDDING_MODEL=text-embedding-v4
+```
+
+`application.yml` 中**不含任何密钥**，只保留占位符与默认值，可以安全提交：
 
 ```yaml
-server:
-  port: 8080
+spring:
+  config:
+    # 把 .env 当作 properties 文件导入；optional: 表示文件不存在也不报错
+    import: optional:file:.env[.properties]
 
-milvus:
-  uri: http://localhost:19530
-  token: root:Milvus
-  collection-name: pdf_rag_collection
-  vector-dim: 1024  # Embedding向量维度
-
-# 语法 ${环境变量:默认值}：优先读环境变量，未设置时使用默认值
 dashscope:
   api-key: ${DASHSCOPE_API_KEY:}   # 必填，无默认值
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
@@ -67,30 +80,17 @@ dashscope:
   embedding-model: ${DASHSCOPE_EMBEDDING_MODEL:text-embedding-v4}
 ```
 
-通义千问相关参数（API Key、接口地址、模型名）**均不再硬编码在代码里**，统一由 `application.yml` 的
-`dashscope` 配置提供，并支持用环境变量覆盖（`${环境变量:默认值}` 语法，冒号后为默认值）：
+配置项与默认值：
 
-| 配置项 | 对应环境变量 | 默认值 |
-| ------ | ------------ | ------ |
+| 配置项 | `.env` 变量 | 默认值 |
+| ------ | ----------- | ------ |
 | `dashscope.api-key` | `DASHSCOPE_API_KEY` | 无（必填） |
 | `dashscope.base-url` | `DASHSCOPE_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `dashscope.llm-model` | `DASHSCOPE_LLM_MODEL` | `qwen-plus` |
 | `dashscope.embedding-model` | `DASHSCOPE_EMBEDDING_MODEL` | `text-embedding-v4` |
 
-设置 API Key 环境变量：
-
-```bash
-# Windows PowerShell（当前会话）
-$env:DASHSCOPE_API_KEY="sk-xxxxxxxxxxxxxxxx"
-
-# Windows 永久生效（设置后需重开终端）
-setx DASHSCOPE_API_KEY "sk-xxxxxxxxxxxxxxxx"
-
-# Linux / macOS
-export DASHSCOPE_API_KEY="sk-xxxxxxxxxxxxxxxx"
-```
-
-> 未配置 API Key 时，应用启动会直接报错提示，避免带着空 Key 运行。
+> 取值优先级：系统环境变量 / `.env` > `application.yml` 里的默认值。
+> 都不配置时应用启动会直接报错提示，避免带着空 Key 运行。
 
 ### 启动
 

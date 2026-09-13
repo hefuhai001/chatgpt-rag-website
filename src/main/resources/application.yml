@@ -1,6 +1,12 @@
 server:
   port: 8080
 
+spring:
+  config:
+    # 把项目根目录的 .env 当作 properties 文件导入（.env 已被 .gitignore 忽略）
+    # optional: 前缀表示文件不存在时也不报错
+    import: optional:file:.env[.properties]
+
 # Milvus 配置
 milvus:
   uri: http://localhost:19530
@@ -9,7 +15,8 @@ milvus:
   vector-dim: 1024  # Embedding向量维度
 
 # 通义千问（DashScope）配置
-# 语法 ${环境变量:默认值}：优先读环境变量，未设置时使用冒号后的默认值
+# 真实取值统一放在项目根目录的 .env 文件里，本文件不含任何密钥，可安全提交
+# 语法 ${变量:默认值}：优先取 .env / 环境变量，未配置时使用冒号后的默认值
 dashscope:
   api-key: ${DASHSCOPE_API_KEY:}                                                      # 必填，无默认值，未配置启动会报错
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}

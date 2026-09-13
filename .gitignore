@@ -43,3 +43,9 @@ build/
 *.zip
 *.tar
 *.gz
+
+### 环境变量文件（含密钥，禁止提交）###
+.env
+.env.local
+.env.*.local
+!.env.example
