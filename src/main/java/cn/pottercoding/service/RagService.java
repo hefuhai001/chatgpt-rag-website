@@ -1,9 +1,10 @@
 package cn.pottercoding.service;
 
+import cn.pottercoding.client.ChatClient;
+import cn.pottercoding.client.EmbeddingClient;
 import cn.pottercoding.model.DocumentMeta;
 import cn.pottercoding.utils.MilvusUtil;
 import cn.pottercoding.utils.PdfReaderUtil;
-import cn.pottercoding.utils.QianWenUtil;
 import cn.pottercoding.utils.TextSplitterUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RagService {
 
-    private final QianWenUtil qianWenUtil;
+    private final ChatClient chatClient;
+
+    private final EmbeddingClient embeddingClient;
 
     private final MilvusUtil milvusUtil;
 
@@ -55,7 +58,7 @@ public class RagService {
         });
 
         for (String chunk : chunks) {
-            milvusUtil.insertData(chunk, qianWenUtil.textToEmbedding(chunk), fileName);
+            milvusUtil.insertData(chunk, embeddingClient.embed(chunk), fileName);
         }
 
         DocumentMeta meta = new DocumentMeta(
@@ -95,7 +98,7 @@ public class RagService {
      */
     public String ragChat(String question) throws Exception {
         // 1. 用户问题向量化
-        List<Float> queryVector = qianWenUtil.textToEmbedding(question);
+        List<Float> queryVector = embeddingClient.embed(question);
 
         // 2. 向量库检索相似文本
         List<String> similarTexts = milvusUtil.searchSimilarText(queryVector);
@@ -106,6 +109,6 @@ public class RagService {
                 "\n用户问题：" + question;
 
         // 4. 调用大模型生成答案
-        return qianWenUtil.llmChat(prompt);
+        return chatClient.chat(prompt);
     }
 }

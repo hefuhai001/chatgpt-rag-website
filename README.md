@@ -1,7 +1,8 @@
 # 企业智能知识库 · RAG 问答系统
 
-基于 **Spring Boot 3 + 通义千问 (Qwen) + Milvus** 构建的 RAG（检索增强生成）知识库问答系统。
+基于 **Spring Boot 3 + DeepSeek + Milvus** 构建的 RAG（检索增强生成）知识库问答系统。
 上传 PDF 文档后自动解析、分块、向量化并写入 Milvus，之后即可基于文档内容进行问答。
+对话模型默认使用 DeepSeek（`deepseek-chat`），向量化默认使用阿里云百炼 `text-embedding-v4`（DeepSeek 官方不提供 Embedding 接口，因此二者分开配置，均可替换为任意 OpenAI 兼容服务）。
 
 ---
 
@@ -30,7 +31,7 @@
 
 ```
                        ┌──────────────────────────────┐
-用户提问 ──▶ 向量化 ──▶ │  Milvus 相似度检索 (TopK=3)   │ ──▶ 拼接 Prompt ──▶ qwen-plus ──▶ 回答
+用户提问 ──▶ 向量化 ──▶ │  Milvus 相似度检索 (TopK=3)   │ ──▶ 拼接 Prompt ──▶ deepseek-chat ──▶ 回答
                        └──────────────────────────────┘
                                       ▲
 PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ 向量化 ──▶ 存入 Milvus(带 source 标记)
@@ -43,8 +44,8 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 | 组件 | 技术 |
 | ---- | ---- |
 | 开发框架 | Spring Boot 3.4.13 + Java 17 |
-| 大模型 | 通义千问 `qwen-plus`（对话）、`text-embedding-v4`（1024 维向量） |
-| 模型调用 | `com.openai:openai-java` 4.28.0，走 DashScope 的 OpenAI 兼容协议 |
+| 大模型 | DeepSeek `deepseek-chat`（对话）、`text-embedding-v4`（1024 维向量） |
+| 模型调用 | `com.openai:openai-java` 4.28.0，走 OpenAI 兼容协议（DeepSeek / DashScope） |
 | 向量数据库 | Milvus `v2.5.4`（`milvus-sdk-java` 2.4.0） |
 | 文档解析 | Apache PDFBox 2.0.30 |
 | API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
@@ -59,7 +60,8 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 
 1. **JDK 17+**
 2. **Docker**（用于运行 Milvus；本项目的 Milvus 容器跑在 WSL 里）
-3. **阿里云百炼（DashScope）API Key** —— [开通地址](https://help.aliyun.com/zh/dashscope/dev/activate-dashscope)
+3. **DeepSeek API Key**（对话模型）—— [申请地址](https://platform.deepseek.com/api_keys)
+4. **阿里云百炼（DashScope）API Key**（向量化模型）—— [开通地址](https://help.aliyun.com/zh/dashscope/dev/activate-dashscope)
 
 ### 第一步：启动 Milvus
 
@@ -104,10 +106,16 @@ cp .env.example .env          # Windows: copy .env.example .env
 `.env`（**已被 `.gitignore` 忽略，不会提交**）：
 
 ```dotenv
-DASHSCOPE_API_KEY=sk-your-dashscope-api-key
-DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-DASHSCOPE_LLM_MODEL=qwen-plus
-DASHSCOPE_EMBEDDING_MODEL=text-embedding-v4
+# 对话模型（DeepSeek）
+DEEPSEEK_API_KEY=sk-your-deepseek-api-key
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+DEEPSEEK_MODEL=deepseek-chat
+
+# 向量化模型（DashScope，DeepSeek 不提供 Embedding 接口）
+EMBEDDING_API_KEY=sk-your-dashscope-api-key
+EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+EMBEDDING_MODEL=text-embedding-v4
+EMBEDDING_DIMENSIONS=1024
 ```
 
 `application.yml` 通过 Spring Boot 原生的配置导入能力读取它（无需任何额外依赖）：
@@ -127,21 +135,29 @@ milvus:
   collection-name: pdf_rag_collection
   vector-dim: 1024                            # 必须与 embedding 模型输出维度一致
 
-dashscope:
-  api-key: ${DASHSCOPE_API_KEY:}              # 必填，无默认值
-  base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-  llm-model: ${DASHSCOPE_LLM_MODEL:qwen-plus}
-  embedding-model: ${DASHSCOPE_EMBEDDING_MODEL:text-embedding-v4}
+chat:
+  api-key: ${DEEPSEEK_API_KEY:}               # 必填，无默认值
+  base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com/v1}
+  model: ${DEEPSEEK_MODEL:deepseek-chat}
+
+embedding:
+  api-key: ${EMBEDDING_API_KEY:${DASHSCOPE_API_KEY:}}   # 必填，两者配一个即可
+  base-url: ${EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+  model: ${EMBEDDING_MODEL:text-embedding-v4}
+  dimensions: ${EMBEDDING_DIMENSIONS:${milvus.vector-dim}}
 ```
 
 配置项对照：
 
 | 配置项 | `.env` 变量 | 默认值 |
 | ------ | ----------- | ------ |
-| `dashscope.api-key` | `DASHSCOPE_API_KEY` | 无（必填） |
-| `dashscope.base-url` | `DASHSCOPE_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
-| `dashscope.llm-model` | `DASHSCOPE_LLM_MODEL` | `qwen-plus` |
-| `dashscope.embedding-model` | `DASHSCOPE_EMBEDDING_MODEL` | `text-embedding-v4` |
+| `chat.api-key` | `DEEPSEEK_API_KEY` | 无（必填） |
+| `chat.base-url` | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` |
+| `chat.model` | `DEEPSEEK_MODEL` | `deepseek-chat` |
+| `embedding.api-key` | `EMBEDDING_API_KEY` / `DASHSCOPE_API_KEY` | 无（必填） |
+| `embedding.base-url` | `EMBEDDING_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `embedding.model` | `EMBEDDING_MODEL` | `text-embedding-v4` |
+| `embedding.dimensions` | `EMBEDDING_DIMENSIONS` | 与 `milvus.vector-dim` 一致（1024） |
 
 > 取值优先级：系统环境变量 / `.env` > `application.yml` 中的默认值。
 > 都没配置时应用启动会直接报错提示，不会带着空 Key 运行。
@@ -236,7 +252,7 @@ curl -X POST http://localhost:8080/api/rag/chat \
 1. **问题向量化** —— 同样用 `text-embedding-v4`
 2. **相似度检索** —— 在 Milvus 中按 COSINE 相似度取 TopK=3 的文本块
 3. **Prompt 拼接** —— 把检索到的文档内容与用户问题组进提示词，要求模型不得编造
-4. **生成回答** —— 调用 `qwen-plus` 输出最终答案
+4. **生成回答** —— 调用 `deepseek-chat` 输出最终答案
 
 ---
 
@@ -298,7 +314,9 @@ chatgpt-rag-website/
 │   └── utils/
 │       ├── MilvusUtil.java             # Milvus 集合管理 / 写入 / 检索 / 删除
 │       ├── PdfReaderUtil.java          # PDF 解析（支持路径与输入流）
-│       ├── QianWenUtil.java            # 通义千问 对话 & Embedding
+│   ├── client/
+│   │   ├── ChatClient.java             # 对话模型客户端（默认 DeepSeek）
+│   │   └── EmbeddingClient.java        # 向量化客户端（默认 DashScope text-embedding-v4）
 │       └── TextSplitterUtil.java       # 文本分块
 ├── src/main/resources/
 │   ├── application.yml            # 应用配置（不含密钥）
@@ -343,9 +361,9 @@ curl -X POST http://localhost:19530/v2/vectordb/collections/drop \
 
 然后重启应用，会自动创建新集合（原有文档需重新上传）。
 
-### 启动报「未配置通义千问 API Key」
+### 启动报「未配置对话模型 / 向量化模型 API Key」
 
-`.env` 缺失或 `DASHSCOPE_API_KEY` 为空。按"第二步：配置 API Key"补齐。
+`.env` 缺失或 `DEEPSEEK_API_KEY`、`EMBEDDING_API_KEY`（或 `DASHSCOPE_API_KEY`）为空。按"第二步：配置 API Key"补齐。
 
 ### 检索不到刚上传的内容
 
