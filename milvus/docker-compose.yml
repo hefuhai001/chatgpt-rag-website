@@ -67,7 +67,7 @@ services:
       - webnet
 
   attu:
-    image: zilliz/attu:v2.4
+    image: zilliz/attu:v2.5.10
     container_name: milvus-attu
     ports:
       - "8000:3000"
