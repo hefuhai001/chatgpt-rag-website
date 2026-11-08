@@ -32,7 +32,7 @@ async function send(text?: string) {
 }
 
 watch(
-  () => chat.messages.length,
+  () => [chat.messages.length, chat.sessionId],
   () => scrollToBottom(),
 )
 
@@ -83,6 +83,13 @@ onMounted(scrollToBottom)
         "
       >
         {{ m.text }}
+        <span
+          v-if="m.role === 'bot' && m.refsCount"
+          class="mt-1.5 flex items-center gap-1 text-[11px] text-slate-400"
+        >
+          <span v-icon="'book-open'" class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"></span>
+          引用 {{ m.refsCount }} 段文档内容
+        </span>
       </div>
     </div>
   </main>

@@ -194,13 +194,28 @@ pnpm dev
 
 ## 使用说明
 
-页面顶部（桌面端在左侧边栏）有两个导航：
+首次打开会跳到 `/login`，登录后进入主界面（未登录访问受保护页面会被重定向回登录页）。
+
+### 登录 / 注册
+
+- 登录页可在「登录 / 注册」之间切换；注册只需用户名 + 密码（昵称可选）
+- 密码用 BCrypt 哈希存 `sys_user`，接口不返回密码
+- 登录态（用户 id/用户名/昵称）保存在浏览器 `localStorage`，刷新页面不会掉登录
+- 退出登录在侧边栏底部（移动端在顶栏）
 
 ### 智能问答
 
 - 输入问题后回车或点发送
 - 输入框上方有一排灰色小字提示（「试试问」），点击可直接发起对应提问
 - 回答严格基于已入库文档内容生成，检索不到时模型会说明文档中未提及
+- **首条提问会自动创建一个会话**（标题取问题前 30 字），问答会同步写入 `chat_session` / `chat_message`
+
+### 会话历史
+
+- 左侧边栏「会话历史」按最后活跃时间倒序列出当前用户的全部会话
+- 点击某条会话即可加载完整对话记录，历史回答下方会标注引用了多少段文档
+- 「新对话」清空当前视图，下次提问时创建新会话
+- 悬停会话条目右侧的垃圾桶图标可删除该会话（对话记录随外键级联删除，有二次确认）
 
 ### 文档管理
 
@@ -388,13 +403,13 @@ chatgpt-rag-website/
 ├── src/test/java/cn/pottercoding/ # 单元测试 + 集成测试（mvn test）
 ├── web/                           # 前端工程（Vue 3 + Vite + TS + Tailwind v4）
 │   ├── src/
-│   │   ├── api/                   # http.ts（fetch 封装）/ rag.ts（接口定义）
-│   │   ├── components/            # AppSidebar.vue / AppHeader.vue
-│   │   ├── views/                 # ChatView.vue（问答）/ DocsView.vue（文档管理）
-│   │   ├── stores/                # Pinia：chat.ts / documents.ts
-│   │   ├── router/index.ts        # 路由：/chat、/docs
+│   │   ├── api/                   # http 封装 + users / sessions / rag 接口
+│   │   ├── components/            # AppSidebar.vue（含会话历史）/ AppHeader.vue
+│   │   ├── views/                 # LoginView / ChatView / DocsView
+│   │   ├── stores/                # Pinia：auth / chat / documents / ui
+│   │   ├── router/index.ts        # 路由：/login、/chat、/docs（含登录守卫）
 │   │   ├── assets/main.css        # Tailwind v4 入口 + @theme 主题
-│   │   ├── App.vue                # 布局外壳
+│   │   ├── App.vue                # 布局外壳（登录页整屏 / 其它页带侧边栏）
 │   │   └── main.ts
 │   ├── vite.config.ts             # 插件（含 @tailwindcss/vite）+ /api 代理
 │   └── package.json

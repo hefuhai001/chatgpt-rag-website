@@ -27,8 +27,13 @@ export function clearDocuments(): Promise<void> {
 }
 
 /**
- * RAG 问答，后端返回纯文本答案
+ * RAG 问答，后端返回纯文本答案。
+ * 传 sessionId 时后端会把提问与回答写入对话记录表。
  */
-export function chat(question: string): Promise<string> {
-  return postText('/rag/chat', { question })
+export function chat(
+  question: string,
+  sessionId?: string | null,
+  userId?: string | null,
+): Promise<string> {
+  return postText('/rag/chat', { question, sessionId, userId })
 }

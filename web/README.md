@@ -2,7 +2,9 @@
 
 RAG 知识库问答系统的前端工程，后端为同仓库根目录下的 Spring Boot 服务（只提供 `/api/**` 接口）。
 
-- **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → 展示答案
+- **登录 / 注册**：用户名密码登录（BCrypt 存储），登录态存 `localStorage`，路由守卫拦截未登录访问
+- **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → 展示答案；首条提问自动创建会话
+- **会话历史**：侧边栏列出历史会话，点击加载完整对话记录，支持删除会话
 - **文档管理**：拖拽/点击上传 PDF，展示入库文档列表，支持单篇删除与一键清空
 
 ## 技术栈
@@ -11,8 +13,8 @@ RAG 知识库问答系统的前端工程，后端为同仓库根目录下的 Spr
 | ---- | ---- |
 | 框架 | Vue 3（`<script setup>` + TypeScript） |
 | 构建 | Vite 8 |
-| 路由 | Vue Router（`/chat`、`/docs`） |
-| 状态 | Pinia（`chat`、`documents` 两个 store） |
+| 路由 | Vue Router（`/login`、`/chat`、`/docs`，含登录守卫） |
+| 状态 | Pinia（`auth`、`chat`、`documents`、`ui` 四个 store） |
 | 样式 | Tailwind CSS v4，通过 `@tailwindcss/vite` 插件接入 |
 | 图标 | Lucide（CDN UMD + 自定义 `v-icon` 指令，无需 npm 依赖） |
 | 包管理 | pnpm |
@@ -55,19 +57,24 @@ web/
 ├── vite.config.ts              # 插件（含 @tailwindcss/vite）与 /api 代理
 └── src/
     ├── main.ts                 # 挂载应用 + 注册 v-icon 指令
-    ├── App.vue                 # 布局外壳：侧边栏 + 顶栏 + RouterView
+    ├── App.vue                 # 布局外壳：登录页整屏 / 其它页侧边栏 + 顶栏 + RouterView
     ├── assets/main.css         # Tailwind 入口 + @theme 主题变量
-    ├── router/index.ts         # / → /chat，/docs
+    ├── router/index.ts         # /login、/chat、/docs + 登录守卫
     ├── api/
     │   ├── http.ts             # fetch 封装（JSON / 表单 / 纯文本 / DELETE，统一错误提示）
-    │   └── rag.ts              # 文档与问答接口定义
+    │   ├── rag.ts              # 文档与问答接口
+    │   ├── users.ts            # 登录 / 注册 / 用户查询
+    │   └── sessions.ts         # 会话列表、消息记录、删除会话
     ├── stores/
-    │   ├── chat.ts             # 消息列表、发送、新对话
-    │   └── documents.ts        # 文档列表、分块总数、加载状态
+    │   ├── auth.ts             # 登录态（localStorage 持久化）
+    │   ├── chat.ts             # 消息、当前会话、会话列表、发送
+    │   ├── documents.ts        # 文档列表、分块总数、加载状态
+    │   └── ui.ts               # 移动端侧边栏抽屉开关
     ├── components/
-    │   ├── AppSidebar.vue      # 桌面端侧边栏（导航、知识库信息、新对话）
-    │   └── AppHeader.vue       # 顶栏（移动端 Tab、桌面端标题）
+    │   ├── AppSidebar.vue      # 侧边栏（导航、会话历史、知识库统计、用户/退出）
+    │   └── AppHeader.vue       # 顶栏（移动端菜单与退出、桌面端标题）
     └── views/
+        ├── LoginView.vue       # 登录 / 注册
         ├── ChatView.vue        # 问答页
         └── DocsView.vue        # 文档管理页
 ```
@@ -134,8 +141,14 @@ pnpm format       # oxfmt 格式化 src/
 pnpm test:e2e     # Playwright 端到端测试（首次需 npx playwright install）
 ```
 
-## 当前状态
+## 登录态与数据流
 
-- 问答接口暂未携带 `sessionId` / `userId`，对话记录（`chat_message`）不会落库；
-  后端已提供 `/api/users`、`/api/sessions` 相关接口，接入时在 `api/` 新增模块，
-  并在 `stores/chat.ts` 的 `send()` 里带上会话 ID 即可。
+- **登录**：`stores/auth.ts` 调 `POST /api/users/login`，成功后把 `UserProfile` 存入 `localStorage.rag.user`；
+  刷新页面自动恢复。后端是演示级实现，**不签发 token**，接口本身不做鉴权。
+- **会话**：`stores/chat.ts` 在首条提问时调 `POST /api/sessions` 建会话，随后
+  `POST /api/rag/chat` 带上 `sessionId` / `userId`，后端把提问与回答写入 `chat_message`。
+- **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示「引用 N 段文档内容」；
+  删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。
+- **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/docs`，已登录访问 `/login` 会跳回 `/chat`。
+
+> 会话与消息都按 `userId` 归属，切换浏览器或清除 `localStorage` 后需要重新登录。
