@@ -77,6 +77,20 @@
             <artifactId>spring-security-crypto</artifactId>
         </dependency>
 
+        <!-- 测试：JUnit 5 / Mockito / AssertJ / MockMvc -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 测试：@DataJpaTest 使用内存库，避免依赖本地 MySQL -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- Spring AI -->
         <!-- Source: https://mvnrepository.com/artifact/org.springframework.ai/spring-ai-ollama -->
         <dependency>

@@ -385,6 +385,7 @@ chatgpt-rag-website/
 ├── src/main/resources/
 │   ├── application.yml            # 应用配置（不含密钥）
 │   └── db/schema.sql              # 建表脚本（启动时自动执行）
+├── src/test/java/cn/pottercoding/ # 单元测试 + 集成测试（mvn test）
 ├── web/                           # 前端工程（Vue 3 + Vite + TS + Tailwind v4）
 │   ├── src/
 │   │   ├── api/                   # http.ts（fetch 封装）/ rag.ts（接口定义）
@@ -401,6 +402,31 @@ chatgpt-rag-website/
 ├── .env                           # 真实密钥（gitignore）
 └── pom.xml
 ```
+
+---
+
+## 测试
+
+```bash
+mvn test        # 运行全部测试（62 个用例，无需启动 Milvus / MySQL）
+```
+
+| 测试类 | 类型 | 覆盖内容 |
+| ------ | ---- | -------- |
+| `UserServiceTest` | Mockito 单元测试 | 注册参数校验、用户名重复、BCrypt 加密入库、登录成功/密码错误/账号禁用 |
+| `ChatHistoryServiceTest` | Mockito 单元测试 | 默认标题、长标题截断、首条提问生成标题、消息数自增、空内容/会话不存在 |
+| `RagServiceTest` | Mockito 单元测试 | Prompt 拼接、返回引用片段、带会话时先存提问再存回答、跨用户访问拦截 |
+| `DocumentRegistryTest` | Mockito 单元测试 | 实体↔record 映射、按文件名查找、删除与清空 |
+| `UserControllerTest` / `ChatSessionControllerTest` | MockMvc | 接口出入参与状态码（200 / 400）、JSON 字段、错误信息透传 |
+| `RepositoryIntegrationTest` | `@DataJpaTest` + H2 | JPA 映射真实落库：用户名唯一约束、会话/消息读写、文档排序与删除 |
+| `TimeUtilTest` / `TextSplitterUtilTest` | 纯单元测试 | ISO 时间转换、文本分块边界 |
+
+说明：
+
+- 集成测试用 **H2 内存库**（`@DataJpaTest` 默认），建表由 Hibernate `create-drop` 生成，不会碰本地 MySQL；
+- Repository 测试显式设置 `spring.sql.init.mode=never`，跳过 MySQL 专有的 `schema.sql`；
+- 控制器测试用 `standaloneSetup`，不加载 Spring 容器，也不需要 Milvus / 大模型 Key；
+- 类路径上存在 `jackson-dataformat-xml`，测试请求统一带 `Accept: application/json`，避免响应被协商成 XML。
 
 ---
 
