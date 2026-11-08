@@ -22,7 +22,7 @@
 - **文档管理**：浏览器拖拽/点击上传 PDF，自动解析 → 分块 → 向量化 → 入库；支持文档列表、单篇删除、清空知识库
 - **知识库问答**：问题向量化 → Milvus 相似度检索 → 拼接上下文 → 大模型生成答案（严格基于文档内容作答）
 - **自动建表**：启动时自动检查并创建 Milvus 集合；schema 变更时自动重建
-- **零构建前端**：Tailwind + Vue 3 + Lucide 全部走 CDN，改完页面直接刷新即可
+- **前后端分离**：后端只提供 REST 接口，前端是独立的 `web/` 工程（Vue 3 + Vite + TypeScript + Tailwind CSS v4）
 - **密钥外置**：大模型相关配置统一放在 `.env`，`application.yml` 中不含任何密钥，可安全提交
 
 ---
@@ -50,8 +50,9 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 | 元数据存储 | MySQL 8（`spring-boot-starter-jdbc`，文档登记表 `rag_document`） |
 | 文档解析 | Apache PDFBox 2.0.30 |
 | API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
-| 前端 | 静态 HTML + Tailwind CSS v3 + Vue 3 + Lucide 图标（全部 CDN，无构建步骤） |
-| 构建工具 | Maven |
+| 前端 | 独立 `web/` 工程：Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind CSS v4（`@tailwindcss/vite`） |
+| 图标 | Lucide（CDN UMD + 自定义 `v-icon` 指令） |
+| 构建工具 | 后端 Maven / 前端 pnpm |
 
 ---
 
@@ -164,14 +165,30 @@ embedding:
 > 取值优先级：系统环境变量 / `.env` > `application.yml` 中的默认值。
 > 都没配置时应用启动会直接报错提示，不会带着空 Key 运行。
 
-### 第三步：启动应用
+### 第三步：启动后端
 
 ```bash
 mvn spring-boot:run
 ```
 
-启动成功后访问 **http://localhost:8080** 即可看到界面。
-接口文档：**http://localhost:8080/doc.html**（Knife4j）。
+后端只提供 `/api/**` 接口，接口文档：**http://localhost:8080/doc.html**（Knife4j）。
+
+### 第四步：启动前端（`web/` 工程）
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+浏览器访问 **http://localhost:5173**。
+
+- 开发环境下 `vite.config.ts` 已配置代理：`/api` → `http://localhost:8080`，无需处理跨域；
+- 若后端不在 8080，改 `vite.config.ts` 里的 `server.proxy['/api'].target`，或设置环境变量 `VITE_API_BASE` 指向完整地址；
+- 打包：`pnpm build`，产物在 `web/dist/`，可交给 Nginx 托管，并把 `/api` 反向代理到后端。
+
+前端技术栈：Vue 3 + Vite + TypeScript + Pinia + Vue Router + **Tailwind CSS v4**（通过 `@tailwindcss/vite` 插件接入，
+主题变量（`primary` 色板、`fade-up` 动画、字体）定义在 `web/src/assets/main.css` 的 `@theme` 中，无需 `tailwind.config.js`）。
 
 ---
 
@@ -364,7 +381,19 @@ chatgpt-rag-website/
 │       └── TextSplitterUtil.java       # 文本分块
 ├── src/main/resources/
 │   ├── application.yml            # 应用配置（不含密钥）
-│   └── static/index.html          # 前端页面（Vue + Tailwind + Lucide）
+│   └── db/schema.sql              # 建表脚本（启动时自动执行）
+├── web/                           # 前端工程（Vue 3 + Vite + TS + Tailwind v4）
+│   ├── src/
+│   │   ├── api/                   # http.ts（fetch 封装）/ rag.ts（接口定义）
+│   │   ├── components/            # AppSidebar.vue / AppHeader.vue
+│   │   ├── views/                 # ChatView.vue（问答）/ DocsView.vue（文档管理）
+│   │   ├── stores/                # Pinia：chat.ts / documents.ts
+│   │   ├── router/index.ts        # 路由：/chat、/docs
+│   │   ├── assets/main.css        # Tailwind v4 入口 + @theme 主题
+│   │   ├── App.vue                # 布局外壳
+│   │   └── main.ts
+│   ├── vite.config.ts             # 插件（含 @tailwindcss/vite）+ /api 代理
+│   └── package.json
 ├── .env.example                   # 环境变量模板
 ├── .env                           # 真实密钥（gitignore）
 └── pom.xml

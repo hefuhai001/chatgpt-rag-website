@@ -1,0 +1,41 @@
+@import 'tailwindcss';
+
+/* Tailwind v4 用 CSS 变量做主题配置，无需 tailwind.config.js */
+@theme {
+  --font-sans:
+    'PingFang SC', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+
+  --color-primary: #407b43;
+  --color-primary-50: #f0f7f0;
+  --color-primary-100: #dcecdd;
+  --color-primary-200: #bcd9be;
+  --color-primary-300: #93c096;
+  --color-primary-400: #66a26a;
+  --color-primary-500: #407b43;
+  --color-primary-600: #356834;
+  --color-primary-700: #2c532e;
+  --color-primary-800: #264428;
+  --color-primary-900: #203923;
+
+  --animate-fade-up: fade-up 0.28s ease-out both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+}
