@@ -70,6 +70,8 @@ MYSQL_PASSWORD=your-password
 | `embedding.base-url` | `EMBEDDING_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `embedding.model` | `EMBEDDING_MODEL` | `text-embedding-v4` |
 | `embedding.dimensions` | `EMBEDDING_DIMENSIONS` | 与 `milvus.vector-dim` 一致（1024） |
+| `milvus.search-top-k` | `MILVUS_SEARCH_TOP_K` | `5`：每次问答最多检索多少个片段 |
+| `milvus.search-score-threshold` | `MILVUS_SEARCH_SCORE_THRESHOLD` | `0.5`：COSINE 相似度下限，低于该值不算引用、也不进 Prompt；设 `0` 关闭过滤 |
 | `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `rag` 库，自动创建 |
 
 > `.env` 通过 `spring.config.import: optional:file:.env[.properties]` 导入，路径相对于**启动目录**，
@@ -116,8 +118,11 @@ mvn spring-boot:run
 | ---- | ---- | ---- |
 | `start` | `{"sessionId":"..."}` | 连接已建立，开始检索 |
 | `delta` | `{"content":"增量文本"}` | 反复出现，每次一段模型增量输出 |
-| `done` | `{"refsCount":3,"refs":["片段A",...]}` | 回答结束，同时返回引用片段 |
+| `done` | `{"refsCount":2,"refs":[{"source":"保修政策.pdf","score":0.87,"text":"..."}]}` | 回答结束，返回通过阈值过滤的引用片段 |
 | `error` | `{"message":"..."}` | 生成失败（如向量化异常），之后连接关闭 |
+
+`refs` 只包含 `score >= milvus.search-score-threshold` 的片段，数量是**真实命中数**（≤ `search-top-k`），
+不是固定值；全部低于阈值时 `refsCount = 0`，Prompt 会明确告知模型「知识库中没有检索到相关内容」。
 
 服务端流程：检索命中的片段先拼进 Prompt → `ChatClient.stream()` 调用模型 `stream=true` →
 每个 chunk 通过 `SseEmitter` 立刻下发 → 全部结束后才把完整回答与 `refs` 写入 `chat_message`。
@@ -174,14 +179,14 @@ curl -X POST http://localhost:8080/api/rag/chat \
 
 ```bash
 cd backend
-mvn test       # 68 个用例，不依赖 Milvus / MySQL / API Key
+mvn test       # 69 个用例，不依赖 Milvus / MySQL / API Key
 ```
 
 | 测试类 | 类型 | 覆盖内容 |
 | ------ | ---- | -------- |
 | `UserServiceTest` | Mockito | 注册校验、重复用户名、BCrypt 入库、登录成功/失败/禁用 |
 | `ChatHistoryServiceTest` | Mockito | 默认标题、长标题截断、首问生成标题、消息计数、异常分支 |
-| `RagServiceTest` | Mockito | Prompt 拼接、流式增量透传、refs、带会话落库顺序、中断保留部分回答、越权拦截 |
+| `RagServiceTest` | Mockito | Prompt 拼接、流式增量透传、refs（来源/相似度）、无命中时的提示、带会话落库顺序、中断保留部分回答、越权拦截 |
 | `RagControllerTest` | MockMvc | SSE 事件序列（start/delta/done）、error 事件、空 question 400 |
 | `DocumentRegistryTest` | Mockito | 实体↔record 映射、按文件名查最新、删除/清空 |
 | `UserControllerTest` / `ChatSessionControllerTest` | MockMvc | 出入参与 200/400、错误信息透传、响应不含密码 |

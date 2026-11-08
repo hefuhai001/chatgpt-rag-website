@@ -5,6 +5,7 @@ import cn.pottercoding.client.EmbeddingClient;
 import cn.pottercoding.model.ChatSession;
 import cn.pottercoding.model.DocumentMeta;
 import cn.pottercoding.model.RagAnswer;
+import cn.pottercoding.model.RagRef;
 import cn.pottercoding.utils.MilvusUtil;
 import cn.pottercoding.utils.PdfReaderUtil;
 import cn.pottercoding.utils.TextSplitterUtil;
@@ -19,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -102,19 +104,24 @@ public class RagService {
     }
 
     /**
-     * RAG 问答核心逻辑（流式）：问题向量化 -> 相似文本检索 -> 拼接提示词 -> 逐段生成答案。
-     * 每收到一个增量片段就回调 onDelta，返回本次检索命中的参考片段。
+     * RAG 问答核心逻辑（流式）：问题向量化 -> 相似片段检索（阈值过滤）-> 拼接提示词 -> 逐段生成答案。
+     * 每收到一个增量片段就回调 onDelta，返回本次检索命中的参考片段（含来源与相似度）。
      */
-    public List<String> askStream(String question, Consumer<String> onDelta) throws Exception {
+    public List<RagRef> askStream(String question, Consumer<String> onDelta) throws Exception {
         List<Float> queryVector = embeddingClient.embed(question);
-        List<String> similarTexts = milvusUtil.searchSimilarText(queryVector);
+        List<RagRef> refs = milvusUtil.searchSimilarChunks(queryVector);
+
+        // 没有命中任何片段时明确告知模型，避免它把空上下文当成“随便答”
+        String context = refs.isEmpty()
+                ? "（知识库中没有检索到与问题相关的内容）"
+                : refs.stream().map(RagRef::text).collect(Collectors.joining("\n"));
 
         String prompt = "基于以下文档内容回答问题，不要编造答案：\n" +
-                "文档内容：" + String.join("\n", similarTexts) +
+                "文档内容：" + context +
                 "\n用户问题：" + question;
 
         chatClient.stream(prompt, onDelta);
-        return similarTexts;
+        return refs;
     }
 
     /**
@@ -122,8 +129,8 @@ public class RagService {
      */
     public RagAnswer ask(String question) throws Exception {
         StringBuilder answer = new StringBuilder();
-        List<String> similarTexts = askStream(question, answer::append);
-        return new RagAnswer(answer.toString(), similarTexts);
+        List<RagRef> refs = askStream(question, answer::append);
+        return new RagAnswer(answer.toString(), refs);
     }
 
     /**
@@ -144,7 +151,7 @@ public class RagService {
         }
         if (sessionId == null || sessionId.isBlank()) {
             StringBuilder answer = new StringBuilder();
-            List<String> refs = askStream(question, delta -> {
+            List<RagRef> refs = askStream(question, delta -> {
                 answer.append(delta);
                 onDelta.accept(delta);
             });
@@ -160,7 +167,7 @@ public class RagService {
                 ChatHistoryService.ROLE_USER, question, null);
 
         StringBuilder answer = new StringBuilder();
-        List<String> refs;
+        List<RagRef> refs;
         try {
             refs = askStream(question, delta -> {
                 answer.append(delta);
@@ -188,7 +195,7 @@ public class RagService {
         });
     }
 
-    private static String toJson(List<String> refs) {
+    private static String toJson(List<RagRef> refs) {
         try {
             return OBJECT_MAPPER.writeValueAsString(refs);
         } catch (Exception e) {

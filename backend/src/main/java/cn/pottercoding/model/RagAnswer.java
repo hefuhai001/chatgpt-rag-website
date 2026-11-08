@@ -7,6 +7,6 @@ import java.util.List;
  */
 public record RagAnswer(
         String answer,
-        List<String> refs
+        List<RagRef> refs
 ) {
 }

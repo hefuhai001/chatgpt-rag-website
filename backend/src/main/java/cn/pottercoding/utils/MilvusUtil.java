@@ -18,12 +18,14 @@ import io.milvus.v2.service.vector.request.InsertReq;
 import io.milvus.v2.service.vector.request.SearchReq;
 import io.milvus.v2.service.vector.response.DeleteResp;
 import io.milvus.v2.service.vector.response.SearchResp;
+import cn.pottercoding.model.RagRef;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 @Component
@@ -39,6 +41,18 @@ public class MilvusUtil {
 
     @Value("${milvus.vector-dim}")
     private int vectorDim;
+
+    /**
+     * 每次问答检索的候选片段数量
+     */
+    @Value("${milvus.search-top-k:5}")
+    private int searchTopK;
+
+    /**
+     * 相似度阈值（COSINE，越大越相似）；低于该值的片段不计入引用，设为 0 表示不过滤
+     */
+    @Value("${milvus.search-score-threshold:0.5}")
+    private double searchScoreThreshold;
 
     /**
      * 文档来源（文件名）字段名，用于按文档删除
@@ -223,28 +237,45 @@ public class MilvusUtil {
     }
 
     /**
-     * 相似度检索（返回最相似的3条文本）
+     * 相似度检索：返回 topK 内、相似度不低于阈值的片段（按相似度降序）。
+     * topK 与阈值见 application.yml 的 milvus.search-top-k / milvus.search-score-threshold。
      */
-    public List<String> searchSimilarText(List<Float> queryVector) {
+    public List<RagRef> searchSimilarChunks(List<Float> queryVector) {
+        if (searchTopK <= 0) {
+            return List.of();
+        }
+
         SearchReq searchReq = SearchReq.builder()
                 .collectionName(collectionName)
                 .data(Collections.singletonList(queryVector))
                 .annsField("vector")
-                .topK(3)
-                .outputFields(Collections.singletonList("text")) // 使用输出字段
+                .topK(searchTopK)
+                .outputFields(List.of("text", SOURCE_FIELD))
                 .build();
 
         SearchResp searchResp = milvusClient.search(searchReq);
 
-        List<List<SearchResp.SearchResult>> searchResults = searchResp.getSearchResults();
-        List<String> resultTextList = new ArrayList<>();
-        for (List<SearchResp.SearchResult> results : searchResults) {
-            System.out.println("TopK results:");
+        List<RagRef> refs = new ArrayList<>();
+        for (List<SearchResp.SearchResult> results : searchResp.getSearchResults()) {
             for (SearchResp.SearchResult result : results) {
-                System.out.println(result);
-                resultTextList.add(result.getEntity().get("text").toString());
+                // COSINE 下 Milvus 的 distance 即余弦相似度（越大越相似）
+                float score = result.getDistance() == null ? 0f : result.getDistance();
+                // COSINE：分数越大越相似，低于阈值的视为不相关，不计入引用也不进 Prompt
+                if (score < searchScoreThreshold) {
+                    continue;
+                }
+                Object text = result.getEntity().get("text");
+                if (text == null || text.toString().isBlank()) {
+                    continue;
+                }
+                Object source = result.getEntity().get(SOURCE_FIELD);
+                refs.add(new RagRef(
+                        source == null ? "" : source.toString(),
+                        score,
+                        text.toString()));
             }
         }
-        return resultTextList;
+        refs.sort(Comparator.comparingDouble(RagRef::score).reversed());
+        return refs;
     }
 }

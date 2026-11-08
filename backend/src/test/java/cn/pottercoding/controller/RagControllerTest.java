@@ -1,6 +1,7 @@
 package cn.pottercoding.controller;
 
 import cn.pottercoding.model.RagAnswer;
+import cn.pottercoding.model.RagRef;
 import cn.pottercoding.service.RagService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,8 @@ class RagControllerTest {
             Consumer<String> onDelta = invocation.getArgument(3);
             onDelta.accept("你好");
             onDelta.accept("，世界");
-            return new RagAnswer("你好，世界", List.of("片段A"));
+            return new RagAnswer("你好，世界",
+                    List.of(new RagRef("保修政策.pdf", 0.91, "片段A")));
         });
 
         String body = performStream("""
@@ -60,7 +62,9 @@ class RagControllerTest {
                 .contains("\"content\":\"你好\"")
                 .contains("\"content\":\"，世界\"")
                 .contains("event:done")
-                .contains("\"refsCount\":1");
+                .contains("\"refsCount\":1")
+                .contains("\"source\":\"保修政策.pdf\"")
+                .contains("\"score\":0.91");
     }
 
     @Test

@@ -45,6 +45,10 @@ milvus:
   token: root:Milvus
   collection-name: pdf_rag_collection
   vector-dim: 1024  # Embedding向量维度
+  # 每次问答检索的候选片段数（过滤后可能少于该值）
+  search-top-k: ${MILVUS_SEARCH_TOP_K:5}
+  # COSINE 相似度阈值：低于该值的片段不算引用、也不进 Prompt；设为 0 表示不过滤
+  search-score-threshold: ${MILVUS_SEARCH_SCORE_THRESHOLD:0.5}
 
 # 对话模型配置（默认 DeepSeek，OpenAI 兼容协议）
 # 真实取值统一放在项目根目录的 .env 文件里，本文件不含任何密钥，可安全提交

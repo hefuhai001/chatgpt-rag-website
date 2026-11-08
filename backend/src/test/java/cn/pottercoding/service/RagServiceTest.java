@@ -4,6 +4,7 @@ import cn.pottercoding.client.ChatClient;
 import cn.pottercoding.client.EmbeddingClient;
 import cn.pottercoding.model.ChatSession;
 import cn.pottercoding.model.RagAnswer;
+import cn.pottercoding.model.RagRef;
 import cn.pottercoding.utils.MilvusUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,13 +70,16 @@ class RagServiceTest {
     @Test
     void ask_usesRetrievedContextAndReturnsRefs() throws Exception {
         when(embeddingClient.embed("保修期多久？")).thenReturn(List.of(0.1f, 0.2f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("保修期为一年"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("保修政策.pdf", 0.87, "保修期为一年")));
         stubStream("保修期", "为一年。");
 
         RagAnswer answer = ragService.ask("保修期多久？");
 
         assertThat(answer.answer()).isEqualTo("保修期为一年。");
-        assertThat(answer.refs()).containsExactly("保修期为一年");
+        assertThat(answer.refs()).extracting(RagRef::source).containsExactly("保修政策.pdf");
+        assertThat(answer.refs()).extracting(RagRef::score).containsExactly(0.87);
+        assertThat(answer.refs()).extracting(RagRef::text).containsExactly("保修期为一年");
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
         verify(chatClient).stream(prompt.capture(), any());
@@ -85,22 +89,39 @@ class RagServiceTest {
     }
 
     @Test
+    void ask_tellsModelWhenNothingRelevantWasRetrieved() throws Exception {
+        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
+        when(milvusUtil.searchSimilarChunks(any())).thenReturn(List.of());
+        stubStream("抱歉，知识库中没有相关内容。");
+
+        RagAnswer answer = ragService.ask("公司股票代码？");
+
+        assertThat(answer.refs()).isEmpty();
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(chatClient).stream(prompt.capture(), any());
+        assertThat(prompt.getValue()).contains("没有检索到与问题相关的内容");
+    }
+
+    @Test
     void askStream_pushesEachDeltaToConsumer() throws Exception {
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("第一段", "第二段");
 
         List<String> received = new ArrayList<>();
-        List<String> refs = ragService.askStream("问题", received::add);
+        List<RagRef> refs = ragService.askStream("问题", received::add);
 
         assertThat(received).containsExactly("第一段", "第二段");
-        assertThat(refs).containsExactly("片段");
+        assertThat(refs).extracting(RagRef::text).containsExactly("片段");
     }
 
     @Test
     void ragChat_returnsAnswerTextOnly() throws Exception {
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("答案");
 
         assertThat(ragService.ragChat("问题")).isEqualTo("答案");
@@ -110,7 +131,8 @@ class RagServiceTest {
     @Test
     void chat_withoutSessionId_skipsHistory() throws Exception {
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("答案");
 
         RagAnswer answer = ragService.chat("问题", "  ", null);
@@ -125,7 +147,8 @@ class RagServiceTest {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("文档片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("退款说明.pdf", 0.72, "文档片段")));
         stubStream("这是回答");
 
         RagAnswer answer = ragService.chat("如何退款？", "s-1", "u-1");
@@ -138,7 +161,8 @@ class RagServiceTest {
         ArgumentCaptor<String> refs = ArgumentCaptor.forClass(String.class);
         order.verify(chatHistoryService).appendMessage(
                 eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT), eq("这是回答"), refs.capture());
-        assertThat(refs.getValue()).isEqualTo("[\"文档片段\"]");
+        assertThat(refs.getValue())
+                .isEqualTo("[{\"source\":\"退款说明.pdf\",\"score\":0.72,\"text\":\"文档片段\"}]");
     }
 
     @Test
@@ -146,7 +170,8 @@ class RagServiceTest {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("文档片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("退款说明.pdf", 0.72, "文档片段")));
 
         List<String> received = new ArrayList<>();
         doAnswer(invocation -> {
@@ -164,7 +189,8 @@ class RagServiceTest {
         assertThat(received).containsExactly("流式", "回答");
         assertThat(answer.answer()).isEqualTo("流式回答");
         verify(chatHistoryService).appendMessage(
-                eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT), eq("流式回答"), eq("[\"文档片段\"]"));
+                eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT), eq("流式回答"),
+                eq("[{\"source\":\"退款说明.pdf\",\"score\":0.72,\"text\":\"文档片段\"}]"));
     }
 
     @Test
@@ -172,7 +198,8 @@ class RagServiceTest {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        when(milvusUtil.searchSimilarChunks(any()))
+                .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         doAnswer(invocation -> {
             Consumer<String> onDelta = invocation.getArgument(1);
             onDelta.accept("已生成一半");
