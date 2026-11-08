@@ -1,9 +1,13 @@
 package cn.pottercoding.controller;
 
 import cn.pottercoding.model.DocumentMeta;
+import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.service.RagService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,17 +18,34 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/rag")
-@RequiredArgsConstructor
 public class RagController {
+
+    /**
+     * SSE 连接超时（毫秒），需大于一次完整回答的生成耗时
+     */
+    private static final long SSE_TIMEOUT_MS = 5 * 60 * 1000L;
+
     private final RagService ragService;
+
+    private final ThreadPoolTaskExecutor sseExecutor;
+
+    public RagController(RagService ragService,
+                         @Qualifier("sseExecutor") ThreadPoolTaskExecutor sseExecutor) {
+        this.ragService = ragService;
+        this.sseExecutor = sseExecutor;
+    }
 
     /**
      * 兼容原有接口：按服务器本地路径导入 PDF
@@ -96,9 +117,46 @@ public class RagController {
     }
 
     /**
-     * RAG 问答接口。
+     * RAG 问答接口（SSE 流式）。
      * 请求体：{"question": "...", "sessionId": "可选", "userId": "可选"}
-     * 传 sessionId 时会把提问与回答写入 chat_message（会话需先通过 /api/sessions 创建）。
+     * 响应为 text/event-stream，事件序列：
+     * start -> delta（多次，data 为 {"content":"增量文本"}）-> done（data 为 {"refsCount":n,"refs":[...]}）
+     * 出错时发送 error 事件（data 为 {"message":"..."}）后结束。
+     */
+    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chatStream(@RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> map = body == null ? Map.of() : body;
+        Object question = map.get("question");
+        if (question == null || question.toString().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "question 不能为空");
+        }
+        String sessionId = asText(map.get("sessionId"));
+        String userId = asText(map.get("userId"));
+
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        sseExecutor.execute(() -> {
+            try {
+                send(emitter, "start", Map.of("sessionId", sessionId == null ? "" : sessionId));
+                RagAnswer answer = ragService.chatStream(question.toString(), sessionId, userId,
+                        delta -> send(emitter, "delta", Map.of("content", delta)));
+                Map<String, Object> done = new LinkedHashMap<>();
+                done.put("refsCount", answer.refs().size());
+                done.put("refs", answer.refs());
+                send(emitter, "done", done);
+                emitter.complete();
+            } catch (ClientGoneException e) {
+                // 客户端已断开或 emitter 已结束，不再发送错误事件
+                emitter.complete();
+            } catch (Exception e) {
+                sendQuietly(emitter, "error", Map.of("message", messageOf(e)));
+                emitter.complete();
+            }
+        });
+        return emitter;
+    }
+
+    /**
+     * RAG 问答接口（非流式，兼容旧调用方），返回纯文本答案。
      */
     @PostMapping("/chat")
     public ResponseEntity<?> chat(@RequestBody Map<String, Object> map) {
@@ -114,8 +172,38 @@ public class RagController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("message", e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("message", messageOf(e)));
         }
+    }
+
+    private static void send(SseEmitter emitter, String name, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(name).data(data, MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException e) {
+            throw new ClientGoneException(e);
+        }
+    }
+
+    /**
+     * 客户端断开或连接已结束时抛出，用于中断后续的模型调用
+     */
+    private static final class ClientGoneException extends RuntimeException {
+        ClientGoneException(Throwable cause) {
+            super(cause);
+        }
+    }
+
+    private static void sendQuietly(SseEmitter emitter, String name, Object data) {
+        try {
+            send(emitter, name, data);
+        } catch (RuntimeException ignored) {
+            // 连接已断开，忽略
+        }
+    }
+
+    private static String messageOf(Exception e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? "服务暂时不可用，请稍后重试" : message;
     }
 
     private static String asText(Object value) {

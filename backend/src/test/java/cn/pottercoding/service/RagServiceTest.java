@@ -13,7 +13,9 @@ import org.mockito.Mock;
 import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -52,11 +55,22 @@ class RagServiceTest {
                 documentRegistry, chatHistoryService);
     }
 
+    /** 让 chatClient.stream 依次回调给定的增量片段 */
+    private void stubStream(String... deltas) {
+        doAnswer(invocation -> {
+            Consumer<String> onDelta = invocation.getArgument(1);
+            for (String delta : deltas) {
+                onDelta.accept(delta);
+            }
+            return null;
+        }).when(chatClient).stream(anyString(), any());
+    }
+
     @Test
     void ask_usesRetrievedContextAndReturnsRefs() throws Exception {
         when(embeddingClient.embed("保修期多久？")).thenReturn(List.of(0.1f, 0.2f));
         when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("保修期为一年"));
-        when(chatClient.chat(anyString())).thenReturn("保修期为一年。");
+        stubStream("保修期", "为一年。");
 
         RagAnswer answer = ragService.ask("保修期多久？");
 
@@ -64,17 +78,30 @@ class RagServiceTest {
         assertThat(answer.refs()).containsExactly("保修期为一年");
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(chatClient).chat(prompt.capture());
+        verify(chatClient).stream(prompt.capture(), any());
         assertThat(prompt.getValue())
                 .contains("保修期为一年")
                 .contains("保修期多久？");
     }
 
     @Test
+    void askStream_pushesEachDeltaToConsumer() throws Exception {
+        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
+        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        stubStream("第一段", "第二段");
+
+        List<String> received = new ArrayList<>();
+        List<String> refs = ragService.askStream("问题", received::add);
+
+        assertThat(received).containsExactly("第一段", "第二段");
+        assertThat(refs).containsExactly("片段");
+    }
+
+    @Test
     void ragChat_returnsAnswerTextOnly() throws Exception {
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
         when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
-        when(chatClient.chat(anyString())).thenReturn("答案");
+        stubStream("答案");
 
         assertThat(ragService.ragChat("问题")).isEqualTo("答案");
         verify(chatHistoryService, never()).appendMessage(any(), any(), any(), any(), any());
@@ -84,7 +111,7 @@ class RagServiceTest {
     void chat_withoutSessionId_skipsHistory() throws Exception {
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
         when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
-        when(chatClient.chat(anyString())).thenReturn("答案");
+        stubStream("答案");
 
         RagAnswer answer = ragService.chat("问题", "  ", null);
 
@@ -99,7 +126,7 @@ class RagServiceTest {
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
         when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
         when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("文档片段"));
-        when(chatClient.chat(anyString())).thenReturn("这是回答");
+        stubStream("这是回答");
 
         RagAnswer answer = ragService.chat("如何退款？", "s-1", "u-1");
 
@@ -112,6 +139,53 @@ class RagServiceTest {
         order.verify(chatHistoryService).appendMessage(
                 eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT), eq("这是回答"), refs.capture());
         assertThat(refs.getValue()).isEqualTo("[\"文档片段\"]");
+    }
+
+    @Test
+    void chatStream_persistsOnlyAfterStreamCompletes() throws Exception {
+        ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
+        when(chatHistoryService.requireSession("s-1")).thenReturn(session);
+        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
+        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("文档片段"));
+
+        List<String> received = new ArrayList<>();
+        doAnswer(invocation -> {
+            Consumer<String> onDelta = invocation.getArgument(1);
+            onDelta.accept("流式");
+            // 流未结束前不应落库回答
+            verify(chatHistoryService, never()).appendMessage(
+                    any(), any(), eq(ChatHistoryService.ROLE_ASSISTANT), any(), any());
+            onDelta.accept("回答");
+            return null;
+        }).when(chatClient).stream(anyString(), any());
+
+        RagAnswer answer = ragService.chatStream("问题", "s-1", "u-1", received::add);
+
+        assertThat(received).containsExactly("流式", "回答");
+        assertThat(answer.answer()).isEqualTo("流式回答");
+        verify(chatHistoryService).appendMessage(
+                eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT), eq("流式回答"), eq("[\"文档片段\"]"));
+    }
+
+    @Test
+    void chatStream_keepsPartialAnswerWhenUpstreamFails() throws Exception {
+        ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
+        when(chatHistoryService.requireSession("s-1")).thenReturn(session);
+        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
+        when(milvusUtil.searchSimilarText(any())).thenReturn(List.of("片段"));
+        doAnswer(invocation -> {
+            Consumer<String> onDelta = invocation.getArgument(1);
+            onDelta.accept("已生成一半");
+            throw new IllegalStateException("上游连接中断");
+        }).when(chatClient).stream(anyString(), any());
+
+        assertThatThrownBy(() -> ragService.chatStream("问题", "s-1", "u-1", delta -> {
+        }))
+                .hasMessageContaining("上游连接中断");
+
+        verify(chatHistoryService).appendMessage(
+                eq("s-1"), eq("u-1"), eq(ChatHistoryService.ROLE_ASSISTANT),
+                eq("已生成一半\n\n（回答中断）"), isNull());
     }
 
     @Test

@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @Service
 @RequiredArgsConstructor
@@ -101,9 +102,10 @@ public class RagService {
     }
 
     /**
-     * RAG 问答核心逻辑：问题向量化 -> 相似文本检索 -> 拼接提示词 -> 生成答案
+     * RAG 问答核心逻辑（流式）：问题向量化 -> 相似文本检索 -> 拼接提示词 -> 逐段生成答案。
+     * 每收到一个增量片段就回调 onDelta，返回本次检索命中的参考片段。
      */
-    public RagAnswer ask(String question) throws Exception {
+    public List<String> askStream(String question, Consumer<String> onDelta) throws Exception {
         List<Float> queryVector = embeddingClient.embed(question);
         List<String> similarTexts = milvusUtil.searchSimilarText(queryVector);
 
@@ -111,7 +113,17 @@ public class RagService {
                 "文档内容：" + String.join("\n", similarTexts) +
                 "\n用户问题：" + question;
 
-        return new RagAnswer(chatClient.chat(prompt), similarTexts);
+        chatClient.stream(prompt, onDelta);
+        return similarTexts;
+    }
+
+    /**
+     * RAG 问答核心逻辑：阻塞等待完整答案（内部复用流式接口）
+     */
+    public RagAnswer ask(String question) throws Exception {
+        StringBuilder answer = new StringBuilder();
+        List<String> similarTexts = askStream(question, answer::append);
+        return new RagAnswer(answer.toString(), similarTexts);
     }
 
     /**
@@ -122,15 +134,21 @@ public class RagService {
     }
 
     /**
-     * 带会话记录的问答：先落库提问，再检索生成，最后落库回答。
-     * sessionId 为空时退化为普通问答。
+     * 带会话记录的流式问答：先落库提问，再检索生成，生成结束后落库回答。
+     * sessionId 为空时退化为普通流式问答。
      */
-    public RagAnswer chat(String question, String sessionId, String userId) throws Exception {
+    public RagAnswer chatStream(String question, String sessionId, String userId,
+                                Consumer<String> onDelta) throws Exception {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
         }
         if (sessionId == null || sessionId.isBlank()) {
-            return ask(question);
+            StringBuilder answer = new StringBuilder();
+            List<String> refs = askStream(question, delta -> {
+                answer.append(delta);
+                onDelta.accept(delta);
+            });
+            return new RagAnswer(answer.toString(), refs);
         }
 
         ChatSession session = chatHistoryService.requireSession(sessionId);
@@ -141,11 +159,33 @@ public class RagService {
         chatHistoryService.appendMessage(sessionId, session.userId(),
                 ChatHistoryService.ROLE_USER, question, null);
 
-        RagAnswer answer = ask(question);
+        StringBuilder answer = new StringBuilder();
+        List<String> refs;
+        try {
+            refs = askStream(question, delta -> {
+                answer.append(delta);
+                onDelta.accept(delta);
+            });
+        } catch (Exception e) {
+            // 生成中途失败（如客户端断开 / 上游超时）：保留已生成内容，避免历史里只剩提问
+            if (!answer.isEmpty()) {
+                chatHistoryService.appendMessage(sessionId, session.userId(),
+                        ChatHistoryService.ROLE_ASSISTANT, answer + "\n\n（回答中断）", null);
+            }
+            throw e;
+        }
 
         chatHistoryService.appendMessage(sessionId, session.userId(),
-                ChatHistoryService.ROLE_ASSISTANT, answer.answer(), toJson(answer.refs()));
-        return answer;
+                ChatHistoryService.ROLE_ASSISTANT, answer.toString(), toJson(refs));
+        return new RagAnswer(answer.toString(), refs);
+    }
+
+    /**
+     * 带会话记录的问答（非流式，兼容旧接口）
+     */
+    public RagAnswer chat(String question, String sessionId, String userId) throws Exception {
+        return chatStream(question, sessionId, userId, delta -> {
+        });
     }
 
     private static String toJson(List<String> refs) {

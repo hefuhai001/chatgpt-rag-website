@@ -1,6 +1,6 @@
 # 企业智能知识库 · 后端（backend）
 
-Spring Boot 服务，对外只提供 `/api/**` REST 接口：文档解析入库、RAG 问答、用户与对话记录管理。
+Spring Boot 服务，对外只提供 `/api/**` 接口：文档解析入库、RAG 问答（SSE 流式）、用户与对话记录管理。
 前端工程在同级目录 `../frontend`，向量库部署在 `../milvus`。
 
 ## 技术栈
@@ -26,7 +26,7 @@ backend/
     ├── main/java/cn/pottercoding/
     │   ├── RagDemoApplication.java
     │   ├── client/          # ChatClient（对话）、EmbeddingClient（向量化）
-    │   ├── config/          # WebConfig（CORS）
+    │   ├── config/          # WebConfig（CORS + SSE 线程池 sseExecutor）
     │   ├── controller/      # RagController / UserController / ChatSessionController
     │   ├── entity/          # JPA 实体：Document / User / ChatSession / ChatMessage
     │   ├── model/           # 对外出参 record
@@ -104,8 +104,31 @@ mvn spring-boot:run
 | `GET` | `/api/rag/documents` | 已入库文档列表 |
 | `DELETE` | `/api/rag/documents/{id}` | 删除文档及其全部分块 |
 | `DELETE` | `/api/rag/documents` | 清空知识库 |
-| `POST` | `/api/rag/chat` | 问答：`{"question","sessionId?","userId?"}`，返回**纯文本**答案 |
+| `POST` | `/api/rag/chat/stream` | **流式问答（SSE，前端在用）**：`{"question","sessionId?","userId?"}` |
+| `POST` | `/api/rag/chat` | 非流式问答（兼容旧调用方），返回**纯文本**答案 |
 | `GET` | `/api/rag/import` | 按服务器本地路径导入 PDF（兼容旧用法） |
+
+### 流式问答协议（`POST /api/rag/chat/stream`）
+
+响应头 `Content-Type: text/event-stream`，事件按以下顺序推送：
+
+| 事件 | data | 说明 |
+| ---- | ---- | ---- |
+| `start` | `{"sessionId":"..."}` | 连接已建立，开始检索 |
+| `delta` | `{"content":"增量文本"}` | 反复出现，每次一段模型增量输出 |
+| `done` | `{"refsCount":3,"refs":["片段A",...]}` | 回答结束，同时返回引用片段 |
+| `error` | `{"message":"..."}` | 生成失败（如向量化异常），之后连接关闭 |
+
+服务端流程：检索命中的片段先拼进 Prompt → `ChatClient.stream()` 调用模型 `stream=true` →
+每个 chunk 通过 `SseEmitter` 立刻下发 → 全部结束后才把完整回答与 `refs` 写入 `chat_message`。
+生成中途失败（含客户端断开）时，已生成的部分会以「回答中断」标记落库，避免历史里只剩提问。
+
+```bash
+curl -N -X POST http://localhost:8080/api/rag/chat/stream \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{"question":"保修期多久？","sessionId":"<sessionId>","userId":"<userId>"}'
+```
 
 示例：
 
@@ -151,14 +174,15 @@ curl -X POST http://localhost:8080/api/rag/chat \
 
 ```bash
 cd backend
-mvn test       # 62 个用例，不依赖 Milvus / MySQL / API Key
+mvn test       # 68 个用例，不依赖 Milvus / MySQL / API Key
 ```
 
 | 测试类 | 类型 | 覆盖内容 |
 | ------ | ---- | -------- |
 | `UserServiceTest` | Mockito | 注册校验、重复用户名、BCrypt 入库、登录成功/失败/禁用 |
 | `ChatHistoryServiceTest` | Mockito | 默认标题、长标题截断、首问生成标题、消息计数、异常分支 |
-| `RagServiceTest` | Mockito | Prompt 拼接、refs、带会话落库顺序、越权拦截 |
+| `RagServiceTest` | Mockito | Prompt 拼接、流式增量透传、refs、带会话落库顺序、中断保留部分回答、越权拦截 |
+| `RagControllerTest` | MockMvc | SSE 事件序列（start/delta/done）、error 事件、空 question 400 |
 | `DocumentRegistryTest` | Mockito | 实体↔record 映射、按文件名查最新、删除/清空 |
 | `UserControllerTest` / `ChatSessionControllerTest` | MockMvc | 出入参与 200/400、错误信息透传、响应不含密码 |
 | `RepositoryIntegrationTest` | `@DataJpaTest` + H2 | 唯一约束、会话消息读写、文档排序与删除 |

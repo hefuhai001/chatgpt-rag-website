@@ -2,12 +2,14 @@ package cn.pottercoding.client;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
-import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.core.http.StreamResponse;
+import com.openai.models.chat.completions.ChatCompletionChunk;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
-import com.openai.models.chat.completions.ChatCompletionMessage;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import java.util.function.Consumer;
 
 /**
  * 对话模型客户端（OpenAI 兼容协议）。
@@ -57,17 +59,19 @@ public class ChatClient {
     }
 
     /**
-     * 发起一次单轮对话
+     * 流式发起一次单轮对话：每收到一个增量片段就回调 onDelta，方法在流结束后返回。
      */
-    public String chat(String prompt) {
+    public void stream(String prompt, Consumer<String> onDelta) {
         ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
                 .addSystemMessage(SYSTEM_PROMPT)
                 .addUserMessage(prompt)
                 .model(model)
                 .build();
 
-        ChatCompletion chatCompletion = client.chat().completions().create(params);
-        ChatCompletionMessage completionMessage = chatCompletion.choices().get(0).message();
-        return completionMessage.content().orElse("");
+        try (StreamResponse<ChatCompletionChunk> response =
+                     client.chat().completions().createStreaming(params)) {
+            response.stream().forEach(chunk -> chunk.choices().forEach(choice ->
+                    choice.delta().content().ifPresent(onDelta)));
+        }
     }
 }
