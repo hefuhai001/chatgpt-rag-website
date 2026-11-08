@@ -16,15 +16,7 @@
         <!-- 固定产物名为 app.jar，docker-compose 直接挂载 target/app.jar -->
         <finalName>app</finalName>
         <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.8.1</version>
-                <configuration>
-                    <source>17</source>
-                    <target>17</target>
-                </configuration>
-            </plugin>
+            <!-- 编译版本交给 spring-boot-starter-parent 的 java.version 统一管理 -->
             <!-- 打成可执行 fat jar（java -jar target/app.jar 直接启动），供 Docker 挂载运行 -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -39,25 +31,11 @@
 
     <properties>
         <java.version>17</java.version>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
-
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <knife4j.version>4.5.0</knife4j.version>
-        <spring-ai.version>1.0.0-M1</spring-ai.version>
+        <!-- 与 Milvus SDK 传递引入的版本保持一致，避免升级 SDK 时静默换版本 -->
+        <fastjson.version>1.2.83</fastjson.version>
     </properties>
-
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>org.springframework.ai</groupId>
-                <artifactId>spring-ai-bom</artifactId>
-                <version>${spring-ai.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
 
     <dependencies>
         <!--        spring-boot        -->
@@ -98,20 +76,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Spring AI -->
-        <!-- Source: https://mvnrepository.com/artifact/org.springframework.ai/spring-ai-ollama -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-ollama</artifactId>
-            <version>${spring-ai.version}</version>
-            <scope>compile</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-ollama-spring-boot-starter</artifactId>
-        </dependency>
-
         <!-- PDF 解析 -->
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
@@ -126,6 +90,14 @@
             <version>2.4.0</version>
         </dependency>
 
+        <!-- Milvus 的 InsertReq.data(...) 签名强制要求 fastjson 的 JSONObject，
+             这里显式声明并锁版本，不再依赖 SDK 的传递依赖 -->
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>fastjson</artifactId>
+            <version>${fastjson.version}</version>
+        </dependency>
+
         <dependency>
             <groupId>com.github.xiaoymin</groupId>
             <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
@@ -138,13 +110,6 @@
             </exclusions>
         </dependency>
 
-
-        <!--        guava        -->
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
-            <version>21.0</version>
-        </dependency>
 
         <!--        lombok        -->
         <dependency>
@@ -199,23 +164,4 @@
         </dependency>
 
     </dependencies>
-
-    <repositories>
-        <repository>
-            <id>spring-milestones</id>
-            <name>Spring Milestones</name>
-            <url>https://repo.spring.io/milestone</url>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-        <repository>
-            <id>spring-snapshots</id>
-            <name>Spring Snapshots</name>
-            <url>https://repo.spring.io/snapshot</url>
-            <releases>
-                <enabled>false</enabled>
-            </releases>
-        </repository>
-    </repositories>
 </project>
