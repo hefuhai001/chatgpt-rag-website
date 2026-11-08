@@ -179,6 +179,12 @@ cd .. && docker compose up -d
 # http://localhost:8081
 ```
 
+服务器上没有 Node 时，可在容器里打包（无需安装 Node / pnpm）：
+
+```bash
+docker compose -f docker-compose.build.yml run --rm frontend-build   # → frontend/dist
+```
+
 `frontend/nginx.conf` 已包含：SPA 回退、`/assets/` 长缓存、`/api/` 反代到 `backend:8080`、
 SSE 关闭缓冲、`client_max_body_size 60m`。改完前端只需重新 `pnpm build`，无需重启容器。
 

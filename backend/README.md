@@ -99,6 +99,12 @@ mvn -DskipTests package      # 产物固定为 target/app.jar（finalName=app + 
 java -jar target/app.jar     # 本地直接运行 fat jar
 ```
 
+服务器上没有 Maven 时，可用仓库根目录的 `docker-compose.build.yml` 在容器内打包：
+
+```bash
+docker compose -f docker-compose.build.yml run --rm backend-build   # → backend/target/app.jar
+```
+
 容器方式由仓库根目录的 `docker-compose.yml` 负责：`eclipse-temurin:17-jre` 镜像以只读方式挂载
 `backend/target/app.jar` 到 `/app/app.jar`，并用 `MILVUS_URI` / `MILVUS_TOKEN` 覆盖 `application.yml` 中的地址
 （容器内通过 `host.docker.internal` 访问宿主机的 MySQL 与 Milvus）。

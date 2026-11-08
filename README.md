@@ -40,6 +40,7 @@ chatgpt-rag-website/
 │   └── nginx.conf    # 容器部署时的 Nginx 配置（SPA 回退 + /api 反代 + SSE 不缓冲）
 ├── milvus/           # Milvus 单机部署（docker compose，详见 milvus/README.md）
 ├── docker-compose.yml # 挂载运行前端 dist 与后端 jar（不构建镜像）
+├── docker-compose.build.yml # 在服务器上容器内打包 jar / dist（无需装 JDK / Node）
 ├── docs/images/      # README 截图
 ├── .gitignore
 └── README.md         # 本文件
@@ -143,6 +144,30 @@ cd .. && docker compose up -d
 - 首次启动前务必先生成 `frontend/dist` 与 `backend/target/app.jar`，否则 Docker 会把不存在的路径创建成空目录，导致容器启动失败
 - `frontend/nginx.conf` 已为 SSE 关闭 `proxy_buffering`，并设置 300s 超时与 60m 上传上限
 - 需要 Docker Compose **v2.24+**（用到了 `env_file.required` 语法），`docker compose version` 可查看版本
+
+### 服务器上打包产物（docker-compose.build.yml）
+
+服务器不需要安装 JDK / Maven / Node / pnpm，用官方工具镜像在容器里打包，产物写回源码目录：
+
+```bash
+# 分别构建
+docker compose -f docker-compose.build.yml run --rm backend-build
+docker compose -f docker-compose.build.yml run --rm frontend-build
+
+# 或一次构建前后端（并行，完成后自动退出）
+docker compose -f docker-compose.build.yml up --abort-on-container-exit
+```
+
+产出：`backend/target/app.jar`、`frontend/dist`，随后即可 `docker compose up -d` 挂载运行。
+
+| 服务 | 镜像 | 挂载 | 命令 |
+| ---- | ---- | ---- | ---- |
+| `backend-build` | `maven:3.9-eclipse-temurin-17` | `./backend` → `/workspace`、卷 `m2-repo` → `/root/.m2` | `mvn -B -DskipTests package` |
+| `frontend-build` | `node:22-bookworm-slim` | `./frontend` → `/workspace`、卷 `pnpm-store` → `/pnpm-store` | `npm i -g pnpm@11.25.0 && pnpm install --frozen-lockfile && pnpm build` |
+
+- 依赖缓存在命名卷 `rag-build_m2-repo` / `rag-build_pnpm-store` 中，首次较慢，之后明显加快
+- 容器以 root 运行，产物属主为 root；如需当前用户可写：`sudo chown -R "$USER":"$USER" backend/target frontend/dist frontend/node_modules`
+- pnpm 版本固定为 `11.25.0`，与 `pnpm-lock.yaml` 对应；升级 pnpm 时同步改这里
 
 ---
 
