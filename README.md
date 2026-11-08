@@ -41,10 +41,23 @@ chatgpt-rag-website/
 ├── milvus/           # Milvus 单机部署（docker compose，详见 milvus/README.md）
 ├── docker-compose.yml # 挂载运行前端 dist 与后端 jar（不构建镜像）
 ├── docker-compose.build.yml # 在服务器上容器内打包 jar / dist（无需装 JDK / Node）
-├── docs/images/      # README 截图
+├── docs/             # 架构 / 检索调优 / 部署文档 + images 截图
+├── CONTRIBUTING.md   # 开发约定、提交规范、PR 自查清单
 ├── .gitignore
 └── README.md         # 本文件
 ```
+
+## 文档索引
+
+| 文档 | 内容 |
+| ---- | ---- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块分层、上传与流式问答时序、SSE 事件协议、存储职责、设计取舍与已知边界 |
+| [docs/RAG-TUNING.md](docs/RAG-TUNING.md) | 分块/维度/topK/相似度阈值调优，召回评估方法与常见问题 |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 三种运行方式、环境变量矩阵、反向代理与 SSE、备份、上线检查与排错 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 环境与命令、代码约定、测试要求、提交规范、文档同步清单、安全红线 |
+| [backend/README.md](backend/README.md) | 后端接口、配置、数据库与 Milvus 结构 |
+| [frontend/README.md](frontend/README.md) | 前端结构、样式约定、SSE 与引用展示、测试 |
+| [milvus/README.md](milvus/README.md) | Milvus 单机部署与数据卷说明 |
 
 三部分相互独立，各自可单独构建/部署，通过 HTTP 接口协作：
 

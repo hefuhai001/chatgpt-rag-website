@@ -232,8 +232,14 @@ pnpm format       # oxfmt 格式化 src/
   刷新页面自动恢复。后端是演示级实现，**不签发 token**，接口本身不做鉴权。
 - **会话**：`stores/chat.ts` 在首条提问时调 `POST /api/sessions` 建会话，随后
   `POST /api/rag/chat/stream`（SSE）带上 `sessionId` / `userId`，后端在生成结束后把提问与完整回答写入 `chat_message`。
-- **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示「引用 N 段文档内容」；
+- **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示可展开的「参考 N 个知识片段」；
   删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。
 - **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/docs`，已登录访问 `/login` 会跳回 `/chat`。
 
 > 会话与消息都按 `userId` 归属，切换浏览器或清除 `localStorage` 后需要重新登录。
+
+## 相关文档
+
+- [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)：整体架构与流式问答时序
+- [../docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md)：部署与反向代理
+- [../CONTRIBUTING.md](../CONTRIBUTING.md)：命令、约定与提交规范

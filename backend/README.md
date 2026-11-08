@@ -233,3 +233,10 @@ Spring Boot 3.4 / Spring Framework 6.2 需要 Jackson 2.18+。不要在 `pom.xml
 
 类路径上有 `jackson-dataformat-xml`（Knife4j 带入），请求不带 `Accept` 头时可能被协商成 XML。
 调用方带上 `Accept: application/json` 即可。
+
+## 相关文档
+
+- [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)：分层、时序、SSE 协议与设计取舍
+- [../docs/RAG-TUNING.md](../docs/RAG-TUNING.md)：分块、topK、相似度阈值调优
+- [../docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md)：部署与环境变量
+- [../CONTRIBUTING.md](../CONTRIBUTING.md)：测试与提交规范
