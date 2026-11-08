@@ -60,7 +60,7 @@ async function logout() {
       </div>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold text-white">企业智能知识库</p>
-        <p class="truncate text-xs text-slate-400">Spring AI · RAG</p>
+        <p class="truncate text-xs text-slate-400">RAG 知识库</p>
       </div>
       <button
         type="button"

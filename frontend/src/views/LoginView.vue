@@ -61,7 +61,7 @@ async function submit() {
           <span v-icon="'bot'" class="inline-flex h-7 w-7 [&>svg]:h-full [&>svg]:w-full"></span>
         </div>
         <h1 class="mt-4 text-xl font-semibold tracking-tight text-slate-800">企业智能知识库</h1>
-        <p class="mt-1 text-xs text-slate-400">Spring AI · RAG 问答系统</p>
+        <p class="mt-1 text-xs text-slate-400">基于知识库的 RAG 问答系统</p>
       </div>
 
       <div class="rounded-3xl border border-slate-200 bg-white p-7 shadow-xl shadow-slate-200/60">
