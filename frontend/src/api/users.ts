@@ -9,14 +9,30 @@ export interface UserProfile {
   updatedAt: string
 }
 
-export function login(username: string, password: string): Promise<UserProfile> {
-  return postJson<UserProfile>('/users/login', { username, password })
+/** 登录 / 注册的返回：令牌 + 用户信息 */
+export interface AuthResult {
+  token: string
+  user: UserProfile
 }
 
-export function register(username: string, password: string, nickname?: string): Promise<UserProfile> {
-  return postJson<UserProfile>('/users/register', { username, password, nickname })
+export function login(username: string, password: string): Promise<AuthResult> {
+  return postJson<AuthResult>('/users/login', { username, password })
 }
 
-export function getUser(id: string): Promise<UserProfile> {
-  return getJson<UserProfile>(`/users/${encodeURIComponent(id)}`)
+export function register(
+  username: string,
+  password: string,
+  nickname?: string,
+): Promise<AuthResult> {
+  return postJson<AuthResult>('/users/register', { username, password, nickname })
+}
+
+/** 当前登录用户（身份由请求头令牌决定） */
+export function getMe(): Promise<UserProfile> {
+  return getJson<UserProfile>('/users/me')
+}
+
+/** 退出登录：让服务端令牌立即失效 */
+export function logout(): Promise<{ message: string }> {
+  return postJson<{ message: string }>('/users/logout', {})
 }

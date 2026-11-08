@@ -12,7 +12,8 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/users', () => ({
   login: vi.fn(),
   register: vi.fn(),
-  getUser: vi.fn(),
+  getMe: vi.fn(),
+  logout: vi.fn(),
 }))
 
 import { login as loginApi, register as registerApi, type UserProfile } from '@/api/users'
@@ -26,6 +27,8 @@ const ALICE: UserProfile = {
   createdAt: '2026-11-08T22:57:55.360+08:00',
   updatedAt: '2026-11-08T22:57:55.360+08:00',
 }
+
+const ALICE_AUTH = { token: 'token-u-1', user: ALICE }
 
 function mountView() {
   const pinia = createPinia()
@@ -54,7 +57,7 @@ describe('LoginView', () => {
   })
 
   it('登录成功后跳转到聊天页', async () => {
-    vi.mocked(loginApi).mockResolvedValue(ALICE)
+    vi.mocked(loginApi).mockResolvedValue(ALICE_AUTH)
     const wrapper = mountView()
     const inputs = wrapper.findAll('input')
 
@@ -98,7 +101,10 @@ describe('LoginView', () => {
   })
 
   it('注册成功会带上昵称并进入聊天页', async () => {
-    vi.mocked(registerApi).mockResolvedValue({ ...ALICE, username: 'bob' })
+    vi.mocked(registerApi).mockResolvedValue({
+      token: 'token-bob',
+      user: { ...ALICE, username: 'bob' },
+    })
     const wrapper = mountView()
 
     await wrapper.findAll('button')[1]!.trigger('click')

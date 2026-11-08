@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { del, getJson, postEventStream, postForm, postJson, postText, type SseEvent } from './http'
+import {
+  del,
+  getAuthToken,
+  getJson,
+  postEventStream,
+  postForm,
+  postJson,
+  postText,
+  setAuthToken,
+  type SseEvent,
+} from './http'
 
 const fetchMock = vi.fn()
 
@@ -30,6 +40,7 @@ function sseResponse(chunks: string[], init: { ok?: boolean; status?: number } =
 
 describe('api/http', () => {
   beforeEach(() => {
+    localStorage.clear()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -132,6 +143,27 @@ describe('api/http', () => {
     expect(url).toBe('/api/rag/documents')
     expect(init.body).toBe(form)
     expect(init.headers).toBeUndefined()
+  })
+
+  it('有令牌时自动注入 Authorization 头', async () => {
+    localStorage.setItem('rag.token', 't-123')
+    fetchMock.mockResolvedValue(jsonResponse({ id: 'u-1' }))
+
+    await getJson('/users/me')
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/users/me')
+    expect(init.headers).toEqual({ Authorization: 'Bearer t-123' })
+  })
+
+  it('401 时清除本地令牌并提示重新登录', async () => {
+    setAuthToken('expired')
+    fetchMock.mockResolvedValue(
+      jsonResponse({ message: '未登录或登录已过期，请重新登录' }, { ok: false, status: 401 }),
+    )
+
+    await expect(getJson('/sessions')).rejects.toThrow('未登录或登录已过期，请重新登录')
+    expect(getAuthToken()).toBeNull()
   })
 
   it('del 成功时静默返回，失败时抛错', async () => {

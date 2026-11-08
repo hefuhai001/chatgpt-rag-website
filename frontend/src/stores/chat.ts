@@ -97,7 +97,7 @@ export const useChatStore = defineStore('chat', () => {
     revision.value++
   }
 
-  /** 拉取当前用户的会话列表 */
+  /** 拉取当前登录用户的会话列表 */
   async function loadSessions() {
     const auth = useAuthStore()
     if (!auth.user) {
@@ -106,7 +106,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     loadingSessions.value = true
     try {
-      sessions.value = await listSessions(auth.user.id)
+      sessions.value = await listSessions()
     } catch {
       sessions.value = []
     } finally {
@@ -151,7 +151,7 @@ export const useChatStore = defineStore('chat', () => {
     try {
       // 首条提问时创建会话，标题取问题前 30 字
       if (!sessionId.value) {
-        const created = await createSession(auth.user.id, text.slice(0, 30))
+        const created = await createSession(text.slice(0, 30))
         sessionId.value = created.id
       }
 
@@ -161,7 +161,7 @@ export const useChatStore = defineStore('chat', () => {
           onDelta: (delta) => appendDelta(botId, delta),
           onDone: ({ refs }) => patch(botId, { refs: refs.length > 0 ? refs : undefined }),
         },
-        { sessionId: sessionId.value, userId: auth.user.id },
+        { sessionId: sessionId.value },
       )
 
       await loadSessions()

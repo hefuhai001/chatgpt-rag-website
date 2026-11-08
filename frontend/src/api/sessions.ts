@@ -20,12 +20,13 @@ export interface ChatMessage {
   createdAt: string
 }
 
-export function listSessions(userId: string): Promise<ChatSession[]> {
-  return getJson<ChatSession[]>(`/sessions?userId=${encodeURIComponent(userId)}`)
+/** 当前登录用户的会话列表（用户身份由请求头令牌决定） */
+export function listSessions(): Promise<ChatSession[]> {
+  return getJson<ChatSession[]>('/sessions')
 }
 
-export function createSession(userId: string, title?: string): Promise<ChatSession> {
-  return postJson<ChatSession>('/sessions', { userId, title })
+export function createSession(title?: string): Promise<ChatSession> {
+  return postJson<ChatSession>('/sessions', { title })
 }
 
 export function listMessages(sessionId: string): Promise<ChatMessage[]> {

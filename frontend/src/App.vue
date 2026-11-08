@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import AppHeader from '@/components/AppHeader.vue'
 import AppSidebar from '@/components/AppSidebar.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
 import { useDocumentsStore } from '@/stores/documents'
 import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const chat = useChatStore()
 const documents = useDocumentsStore()
 const ui = useUiStore()
 
 const isPublic = computed(() => route.meta.public === true)
+
+/** 首次进入受保护页面时用令牌换一次用户信息，令牌失效则回到登录页 */
+let validated = false
 
 // 进入受保护页面时刷新文档列表与会话列表（登录后跳转也会触发）
 watch(
@@ -21,6 +27,15 @@ watch(
   async () => {
     ui.closeSidebar()
     if (isPublic.value) return
+
+    if (!validated) {
+      validated = true
+      const profile = await auth.refresh()
+      if (!profile) {
+        await router.replace({ path: '/login', query: { redirect: route.fullPath } })
+        return
+      }
+    }
     await Promise.all([documents.load(), chat.loadSessions()])
   },
   { immediate: true },

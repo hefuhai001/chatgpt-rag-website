@@ -1,11 +1,21 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { login as loginApi, register as registerApi, type UserProfile } from '@/api/users'
+import { setAuthToken, getAuthToken } from '@/api/http'
+import {
+  getMe,
+  login as loginApi,
+  logout as logoutApi,
+  register as registerApi,
+  type AuthResult,
+  type UserProfile,
+} from '@/api/users'
 
 const STORAGE_KEY = 'rag.user'
 
 function readStoredUser(): UserProfile | null {
+  // 没有令牌时即使残留了用户信息也按未登录处理，避免"看起来登录了但请求全 401"
+  if (!getAuthToken()) return null
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
@@ -20,7 +30,8 @@ function readStoredUser(): UserProfile | null {
 }
 
 /**
- * 登录态（演示级：后端不签发 token，这里把用户信息存 localStorage 作为会话标识）
+ * 登录态：令牌存 localStorage，由 api/http 统一注入 Authorization 头。
+ * 服务端令牌存在内存中，重启后失效，此时可以使用 getMe() 校验后重新登录。
  */
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserProfile | null>(readStoredUser())
@@ -29,9 +40,10 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoggedIn = computed(() => user.value !== null)
   const displayName = computed(() => user.value?.nickname || user.value?.username || '')
 
-  function persist(profile: UserProfile) {
-    user.value = profile
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
+  function persist(result: AuthResult) {
+    setAuthToken(result.token)
+    user.value = result.user
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(result.user))
   }
 
   async function signIn(username: string, password: string) {
@@ -52,10 +64,31 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function signOut() {
-    user.value = null
-    localStorage.removeItem(STORAGE_KEY)
+  /** 用当前令牌拉取用户信息，令牌失效时清空登录态 */
+  async function refresh() {
+    if (!getAuthToken()) {
+      signOut()
+      return null
+    }
+    try {
+      const profile = await getMe()
+      user.value = profile
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
+      return profile
+    } catch {
+      signOut()
+      return null
+    }
   }
 
-  return { user, loading, isLoggedIn, displayName, signIn, signUp, signOut }
+  function signOut() {
+    // 先发起撤销请求（此时令牌还在），再清理本地状态
+    const revoke = getAuthToken() ? logoutApi().catch(() => undefined) : Promise.resolve()
+    user.value = null
+    localStorage.removeItem(STORAGE_KEY)
+    setAuthToken(null)
+    void revoke
+  }
+
+  return { user, loading, isLoggedIn, displayName, signIn, signUp, refresh, signOut }
 })

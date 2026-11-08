@@ -27,7 +27,6 @@ export interface StreamChatHandlers {
 
 export interface StreamChatOptions {
   sessionId?: string | null
-  userId?: string | null
   signal?: AbortSignal
 }
 
@@ -52,7 +51,7 @@ export function clearDocuments(): Promise<void> {
 /**
  * RAG 流式问答（SSE）。
  * 后端事件：start -> delta（多次）-> done；出错时最后一个事件是 error。
- * 传 sessionId 时后端会把提问与回答写入对话记录表。
+ * 传 sessionId 时后端会把提问与回答写入对话记录表；用户身份由请求头令牌决定。
  */
 export async function streamChat(
   question: string,
@@ -61,7 +60,7 @@ export async function streamChat(
 ): Promise<void> {
   await postEventStream(
     '/rag/chat/stream',
-    { question, sessionId: options.sessionId, userId: options.userId },
+    { question, sessionId: options.sessionId },
     ({ event, data }) => {
       if (event === 'delta') {
         const payload = JSON.parse(data) as { content?: string }

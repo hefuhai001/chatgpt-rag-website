@@ -3,7 +3,33 @@
  */
 const BASE = import.meta.env.VITE_API_BASE ?? '/api'
 
+/** 登录令牌在 localStorage 中的键名，与 stores/auth 共用 */
+export const TOKEN_KEY = 'rag.token'
+
+export function setAuthToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token)
+  else localStorage.removeItem(TOKEN_KEY)
+}
+
+export function getAuthToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+/** 有令牌时返回 Authorization 头，否则返回空对象（便于测试断言无多余头） */
+function authHeaders(): Record<string, string> {
+  const token = getAuthToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+function hasHeader(headers: Record<string, string>) {
+  return Object.keys(headers).length > 0
+}
+
 async function toError(res: Response): Promise<Error> {
+  // 令牌失效：清掉本地令牌，避免后续请求继续带无效凭证
+  if (res.status === 401) {
+    setAuthToken(null)
+  }
   try {
     const data: unknown = await res.json()
     if (data && typeof data === 'object' && 'message' in data) {
@@ -12,11 +38,17 @@ async function toError(res: Response): Promise<Error> {
   } catch {
     // 响应不是 JSON，忽略
   }
+  if (res.status === 401) {
+    return new Error('登录已过期，请重新登录')
+  }
   return new Error(`请求失败（HTTP ${res.status}）`)
 }
 
 export async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
+  const headers = authHeaders()
+  const res = hasHeader(headers)
+    ? await fetch(`${BASE}${path}`, { headers })
+    : await fetch(`${BASE}${path}`)
   if (!res.ok) throw await toError(res)
   return (await res.json()) as T
 }
@@ -24,7 +56,7 @@ export async function getJson<T>(path: string): Promise<T> {
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   })
   if (!res.ok) throw await toError(res)
@@ -32,7 +64,10 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function postForm<T>(path: string, form: FormData): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { method: 'POST', body: form })
+  const headers = authHeaders()
+  const res = hasHeader(headers)
+    ? await fetch(`${BASE}${path}`, { method: 'POST', body: form, headers })
+    : await fetch(`${BASE}${path}`, { method: 'POST', body: form })
   if (!res.ok) throw await toError(res)
   return (await res.json()) as T
 }
@@ -56,7 +91,11 @@ export async function postEventStream(
 ): Promise<void> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...authHeaders(),
+    },
     body: JSON.stringify(body),
     signal,
   })
@@ -101,7 +140,7 @@ export async function postEventStream(
 export async function postText(path: string, body: unknown): Promise<string> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   })
   if (!res.ok) {
@@ -112,6 +151,9 @@ export async function postText(path: string, body: unknown): Promise<string> {
 }
 
 export async function del(path: string): Promise<void> {
-  const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
+  const headers = authHeaders()
+  const res = hasHeader(headers)
+    ? await fetch(`${BASE}${path}`, { method: 'DELETE', headers })
+    : await fetch(`${BASE}${path}`, { method: 'DELETE' })
   if (!res.ok) throw await toError(res)
 }

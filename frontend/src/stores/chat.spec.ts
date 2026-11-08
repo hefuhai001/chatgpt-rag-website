@@ -75,11 +75,11 @@ describe('stores/chat', () => {
 
     await chat.send('如何退款？')
 
-    expect(createSession).toHaveBeenCalledWith('u-1', '如何退款？')
+    expect(createSession).toHaveBeenCalledWith('如何退款？')
     expect(streamChat).toHaveBeenCalledWith(
       '如何退款？',
       expect.objectContaining({ onDelta: expect.any(Function) }),
-      { sessionId: 's-1', userId: 'u-1' },
+      { sessionId: 's-1' },
     )
     expect(chat.sessionId).toBe('s-1')
     expect(chat.messages.map((m) => m.role)).toEqual(['bot', 'user', 'bot'])
@@ -98,7 +98,7 @@ describe('stores/chat', () => {
     expect(streamChat).toHaveBeenCalledWith(
       '第二个问题',
       expect.any(Object),
-      { sessionId: 's-1', userId: 'u-1' },
+      { sessionId: 's-1' },
     )
   })
 
