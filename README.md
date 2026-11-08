@@ -47,6 +47,7 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 | 大模型 | DeepSeek `deepseek-chat`（对话）、`text-embedding-v4`（1024 维向量） |
 | 模型调用 | `com.openai:openai-java` 4.28.0，走 OpenAI 兼容协议（DeepSeek / DashScope） |
 | 向量数据库 | Milvus `v2.5.4`（`milvus-sdk-java` 2.4.0） |
+| 元数据存储 | MySQL 8（`spring-boot-starter-jdbc`，文档登记表 `rag_document`） |
 | 文档解析 | Apache PDFBox 2.0.30 |
 | API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
 | 前端 | 静态 HTML + Tailwind CSS v3 + Vue 3 + Lucide 图标（全部 CDN，无构建步骤） |
@@ -62,6 +63,7 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 2. **Docker**（用于运行 Milvus；本项目的 Milvus 容器跑在 WSL 里）
 3. **DeepSeek API Key**（对话模型）—— [申请地址](https://platform.deepseek.com/api_keys)
 4. **阿里云百炼（DashScope）API Key**（向量化模型）—— [开通地址](https://help.aliyun.com/zh/dashscope/dev/activate-dashscope)
+5. **MySQL 8+**（本地 3306，用于存文档登记表；库不存在会自动创建）
 
 ### 第一步：启动 Milvus
 
@@ -272,23 +274,21 @@ curl -X POST http://localhost:8080/api/rag/chat \
 > 启动时 `MilvusUtil` 会调用 `describeCollection` 检查 `source` 字段是否存在，
 > **schema 不匹配时会自动删除并重建集合**（该集合内的数据会清空，需要重新上传文档）。
 
-### 文档登记表 `data/documents.json`
+### 文档登记表 `rag_document`（MySQL）
 
-Milvus 只能存向量，无法直接回答"有哪些文档"，因此单独维护一份 JSON 登记表：
+Milvus 只能存向量，无法直接回答"有哪些文档"，因此单独在 MySQL 里维护一张登记表：
 
-```json
-[
-  {
-    "id": "a81b8c15-49f1-428f-a4ee-4950cbcc19e6",
-    "fileName": "manual.pdf",
-    "chunkCount": 36,
-    "sizeBytes": 1147946,
-    "uploadedAt": "2026-09-13T17:50:48.127886800+08:00"
-  }
-]
-```
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `id` | VARCHAR(64) | 主键，文档 UUID |
+| `file_name` | VARCHAR(255) | 原始文件名（带索引，用于同名覆盖） |
+| `chunk_count` | INT | 分块数量 |
+| `size_bytes` | BIGINT | 原始文件大小（字节） |
+| `uploaded_at` | DATETIME(3) | 上传时间（带索引，列表按其倒序） |
 
-该目录已加入 `.gitignore`。
+- 表结构定义在 `src/main/resources/db/schema.sql`，应用启动时由 `spring.sql.init` 自动执行（`CREATE TABLE IF NOT EXISTS`，可重复启动）。
+- 连接参数在 `application.yml` 的 `spring.datasource` 下，可用 `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` 覆盖；URL 里带 `createDatabaseIfNotExist=true`，**库不存在会自动创建**（默认库名 `rag`）。
+
 
 ---
 
@@ -301,8 +301,6 @@ chatgpt-rag-website/
 │   ├── embedEtcd.yaml             # 内置 etcd 配置
 │   ├── user.yaml                  # Milvus 配置覆盖（默认空）
 │   └── volumes/                   # Milvus 数据目录（gitignore）
-├── data/
-│   └── documents.json             # 已入库文档登记表（gitignore）
 ├── src/main/java/cn/pottercoding/
 │   ├── RagDemoApplication.java    # 启动类
 │   ├── config/WebConfig.java      # CORS 跨域配置
@@ -310,7 +308,7 @@ chatgpt-rag-website/
 │   ├── model/DocumentMeta.java         # 文档元数据 record
 │   ├── service/
 │   │   ├── RagService.java             # RAG 核心业务逻辑
-│   │   └── DocumentRegistry.java       # 文档登记表（JSON 持久化）
+│   │   └── DocumentRegistry.java       # 文档登记表（MySQL 持久化）
 │   └── utils/
 │       ├── MilvusUtil.java             # Milvus 集合管理 / 写入 / 检索 / 删除
 │       ├── PdfReaderUtil.java          # PDF 解析（支持路径与输入流）
