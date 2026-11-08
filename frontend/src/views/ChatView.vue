@@ -33,7 +33,8 @@ async function send(text?: string) {
 }
 
 watch(
-  () => [chat.messages.length, chat.sessionId],
+  // revision 会随每个流式片段自增，保证输出过程中始终跟随到底部
+  () => [chat.messages.length, chat.sessionId, chat.revision],
   () => scrollToBottom(),
 )
 
@@ -83,7 +84,7 @@ onMounted(scrollToBottom)
             : 'rounded-tl-md bg-white text-slate-700 ring-1 ring-slate-200'
         "
       >
-        <MarkdownMessage :text="m.text" :tone="m.role" />
+        <MarkdownMessage :text="m.text" :tone="m.role" :streaming="m.streaming" />
         <span
           v-if="m.role === 'bot' && m.refsCount"
           class="mt-1.5 flex items-center gap-1 text-[11px] text-slate-400"

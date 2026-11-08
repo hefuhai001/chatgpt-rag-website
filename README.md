@@ -23,7 +23,7 @@
 
 - **用户体系**：注册 / 登录（BCrypt 存储密码），前端路由守卫，登录态保存在浏览器
 - **文档管理**：拖拽/点击上传 PDF，自动解析 → 分块 → 向量化 → 入库；支持列表、单篇删除、清空知识库
-- **知识库问答**：问题向量化 → Milvus 相似度检索（TopK=3）→ 拼接上下文 → 大模型生成答案
+- **知识库问答（SSE 流式）**：问题向量化 → Milvus 相似度检索（TopK=3）→ 拼接上下文 → 大模型生成，答案通过 SSE 逐字推送到前端
 - **会话历史**：首问自动建会话，侧边栏按时间倒序列出历史，点击回看完整对话与引用片段
 - **自动初始化**：启动时自动建 MySQL 表、自动创建/校验 Milvus 集合
 - **密钥外置**：所有密钥与数据源配置集中在 `backend/.env`，仓库内不含真实密钥
@@ -59,6 +59,7 @@ frontend (5173)  ──/api──▶  backend (8080)  ──▶  Milvus (19530)
 | 前端 | Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind CSS v4 |
 | 消息渲染 | `markdown-it` + `DOMPurify`（防 XSS，气泡支持标题/列表/表格/代码块） |
 | 后端 | Spring Boot 3.4.13 / Java 17 + Spring Data JPA + MySQL 8 |
+| 流式输出 | `SseEmitter`（text/event-stream）+ 前端 `fetch` + `ReadableStream` 手动解析 SSE |
 | 向量库 | Milvus 2.5.4（etcd + MinIO + Attu，docker compose） |
 | 模型调用 | `openai-java` 4.28.0（DeepSeek 对话 / DashScope 向量化） |
 | 文档解析 | Apache PDFBox 2.0.30 |
@@ -124,10 +125,10 @@ pnpm dev
 ## 测试
 
 ```bash
-# 后端（62 个用例，不依赖 Milvus / MySQL / Key）
+# 后端（68 个用例，不依赖 Milvus / MySQL / Key）
 cd backend && mvn test
 
-# 前端单元 / 组件测试（45 个用例）
+# 前端单元 / 组件测试（49 个用例）
 cd frontend && pnpm test:unit
 
 # 前端 E2E 冒烟（首次需 npx playwright install）
@@ -145,6 +146,7 @@ cd frontend && pnpm test:e2e
 | 上传/问答返回 500，日志有 Jackson `NoSuchMethodError` | 不要显式锁定旧的 Jackson 版本，交给 Spring Boot 管理 |
 | 接口返回 XML 而非 JSON | 类路径存在 `jackson-dataformat-xml`，请求带上 `Accept: application/json` |
 | 前端页面空白 / 接口 404 | 确认后端已在 8080 启动，或检查 `frontend/vite.config.ts` 的代理目标 |
+| 回答没有逐字出现，最后一次性刷出 | 反向代理缓冲了 SSE：Nginx 需在 `/api/` 上设置 `proxy_buffering off`（见 `frontend/README.md`），Vite 开发代理无需配置 |
 
 更多排查细节见各子项目 README。
 

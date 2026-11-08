@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { del, getJson, postForm, postJson, postText } from './http'
+import { del, getJson, postEventStream, postForm, postJson, postText, type SseEvent } from './http'
 
 const fetchMock = vi.fn()
 
@@ -10,6 +10,21 @@ function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {
     status: init.status ?? 200,
     json: async () => body,
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+  } as unknown as Response
+}
+
+/** 构造一个分块返回 text/event-stream 的响应 */
+function sseResponse(chunks: string[], init: { ok?: boolean; status?: number } = {}) {
+  const encoder = new TextEncoder()
+  return {
+    ok: init.ok ?? true,
+    status: init.status ?? 200,
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+        controller.close()
+      },
+    }),
   } as unknown as Response
 }
 
@@ -66,6 +81,45 @@ describe('api/http', () => {
     fetchMock.mockResolvedValue(jsonResponse('这是答案'))
 
     await expect(postText('/rag/chat', { question: '你好' })).resolves.toBe('这是答案')
+  })
+
+  it('postEventStream 逐帧解析 SSE（含跨块粘包）', async () => {
+    fetchMock.mockResolvedValue(
+      sseResponse([
+        'event:start\r\ndata:{}\r\n\r\n',
+        'event:delta\ndata:{"content":"你',
+        '好"}\n\n',
+        '\n\n',
+        'event:done\ndata:{"refsCount":2}\n\n',
+      ]),
+    )
+    const events: SseEvent[] = []
+
+    await postEventStream('/rag/chat/stream', { question: '你好' }, (event) => events.push(event))
+
+    expect(events).toEqual([
+      { event: 'start', data: '{}' },
+      { event: 'delta', data: '{"content":"你好"}' },
+      { event: 'done', data: '{"refsCount":2}' },
+    ])
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/rag/chat/stream')
+    expect(init.method).toBe('POST')
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    })
+  })
+
+  it('postEventStream 在非 2xx 时抛出后端 message', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ message: 'question 不能为空' }, { ok: false, status: 400 }),
+    )
+
+    await expect(
+      postEventStream('/rag/chat/stream', { question: '' }, () => {}),
+    ).rejects.toThrow('question 不能为空')
   })
 
   it('postForm 使用 FormData 且不设置 Content-Type', async () => {

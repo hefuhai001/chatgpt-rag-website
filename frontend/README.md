@@ -3,7 +3,7 @@
 RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` 下的 Spring Boot 服务（只提供 `/api/**` 接口）。
 
 - **登录 / 注册**：用户名密码登录（BCrypt 存储），登录态存 `localStorage`，路由守卫拦截未登录访问
-- **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → 展示答案；首条提问自动创建会话
+- **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → **SSE 流式逐字展示**答案；首条提问自动创建会话
 - **会话历史**：侧边栏列出历史会话，点击加载完整对话记录，支持删除会话
 - **文档管理**：拖拽/点击上传 PDF，展示入库文档列表，支持单篇删除与一键清空
 
@@ -63,13 +63,13 @@ frontend/
     ├── assets/main.css         # Tailwind 入口 + @theme 主题变量
     ├── router/index.ts         # /login、/chat、/docs + 登录守卫
     ├── api/
-    │   ├── http.ts             # fetch 封装（JSON / 表单 / 纯文本 / DELETE，统一错误提示）
-    │   ├── rag.ts              # 文档与问答接口
+    │   ├── http.ts             # fetch 封装（JSON / 表单 / 纯文本 / SSE / DELETE，统一错误提示）
+    │   ├── rag.ts              # 文档接口 + streamChat（解析 SSE 事件）
     │   ├── users.ts            # 登录 / 注册 / 用户查询
     │   └── sessions.ts         # 会话列表、消息记录、删除会话
     ├── stores/
     │   ├── auth.ts             # 登录态（localStorage 持久化）
-    │   ├── chat.ts             # 消息、当前会话、会话列表、发送
+    │   ├── chat.ts             # 消息、当前会话、会话列表、发送（流式追加 + revision）
     │   ├── documents.ts        # 文档列表、分块总数、加载状态
     │   └── ui.ts               # 移动端侧边栏抽屉开关
     ├── components/
@@ -110,6 +110,25 @@ frontend/
 <span v-icon="'bot'" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
 ```
 
+## 流式问答（SSE）
+
+`EventSource` 只支持 GET，因此问答用 `fetch` + `ReadableStream` 手动解析 SSE：
+
+```ts
+// api/http.ts：通用 SSE 请求，按空行切帧，兼容 \r\n 与跨块粘包
+postEventStream(path, body, (event) => { ... })
+
+// api/rag.ts：业务封装
+await streamChat(question, {
+  onDelta: (text) => { /* 追加到气泡 */ },
+  onDone: ({ refsCount }) => { /* 展示引用数量 */ },
+}, { sessionId, userId })
+```
+
+后端事件流为 `start → delta(多次) → done`，异常时以 `error` 结尾并携带 `message`。
+`stores/chat.ts` 先插入 `{ loading: true, streaming: true }` 的占位气泡，收到首个 `delta` 后转为逐字追加；
+`revision` 每次追加自增，`ChatView` 监听它自动滚到底部；气泡末尾的闪烁光标由 `.md-body-streaming` 的 CSS 实现。
+
 ## 构建与部署
 
 ```bash
@@ -132,6 +151,8 @@ server {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_buffering off;                # SSE 必须关闭缓冲，否则会攒够一批才下发
         proxy_read_timeout 300s;            # 问答/入库耗时较长
     }
 }
@@ -148,12 +169,13 @@ pnpm test:unit:watch   # watch 模式
 
 | 测试文件 | 覆盖内容 |
 | -------- | -------- |
-| `src/api/http.spec.ts` | fetch 封装：JSON 解析、请求头与 body、后端 message 透传、非 JSON 错误回退、纯文本与 FormData、DELETE |
+| `src/api/http.spec.ts` | fetch 封装：JSON 解析、请求头与 body、后端 message 透传、非 JSON 错误回退、纯文本与 FormData、DELETE、SSE 分帧解析 |
 | `src/stores/auth.spec.ts` | localStorage 恢复/损坏兜底、登录成功持久化、失败不改状态、注册即登录、昵称回退、退出清理 |
-| `src/stores/chat.spec.ts` | 首问自动建会话、复用已有会话、失败提示、空白/未登录不发请求、历史回填与引用计数、空会话兜底、删除会话与重置 |
+| `src/stores/chat.spec.ts` | 首问自动建会话、复用已有会话、流式增量拼接与引用数量、中断保留部分回答、失败提示、空白/未登录不发请求、历史回填与引用计数、空会话兜底、删除会话与重置 |
 | `src/stores/documents.spec.ts` | 列表加载与分块汇总、接口失败兜底 |
 | `src/views/LoginView.spec.ts` | 空表单校验、登录成功跳转、错误提示、注册模式校验与带昵称注册 |
 | `src/components/AppSidebar.spec.ts` | 用户/知识库统计展示、会话列表渲染、点击会话跳转、删除确认（确认/取消）、退出登录 |
+| `src/components/MarkdownMessage.spec.ts` | 粗体/列表/代码块/表格渲染、外链新窗口、HTML 与脚本过滤 |
 
 接口层统一用 `vi.mock('@/api/...')` 打桩，测试不依赖后端与网络。
 
@@ -179,7 +201,7 @@ pnpm format       # oxfmt 格式化 src/
 - **登录**：`stores/auth.ts` 调 `POST /api/users/login`，成功后把 `UserProfile` 存入 `localStorage.rag.user`；
   刷新页面自动恢复。后端是演示级实现，**不签发 token**，接口本身不做鉴权。
 - **会话**：`stores/chat.ts` 在首条提问时调 `POST /api/sessions` 建会话，随后
-  `POST /api/rag/chat` 带上 `sessionId` / `userId`，后端把提问与回答写入 `chat_message`。
+  `POST /api/rag/chat/stream`（SSE）带上 `sessionId` / `userId`，后端在生成结束后把提问与完整回答写入 `chat_message`。
 - **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示「引用 N 段文档内容」；
   删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。
 - **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/docs`，已登录访问 `/login` 会跳回 `/chat`。

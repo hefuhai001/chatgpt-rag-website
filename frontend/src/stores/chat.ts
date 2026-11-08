@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { chat as chatApi } from '@/api/rag'
+import { streamChat } from '@/api/rag'
 import {
   createSession,
   deleteSession,
@@ -18,7 +18,10 @@ export interface ChatItem {
   id: number
   role: 'user' | 'bot'
   text?: string
+  /** 等待首个增量片段时展示的加载动画 */
   loading?: boolean
+  /** 正在流式输出（展示光标） */
+  streaming?: boolean
   /** 回答引用的知识库片段数量（历史消息才有） */
   refsCount?: number
 }
@@ -48,15 +51,29 @@ export const useChatStore = defineStore('chat', () => {
   const sessionId = ref<string | null>(null)
   const sessions = ref<ChatSession[]>([])
   const loadingSessions = ref(false)
+  /** 每收到一个增量片段自增，供视图滚动到底部 */
+  const revision = ref(0)
 
   function reset() {
     messages.value = [welcome()]
     sessionId.value = null
   }
 
-  function replace(id: number, text: string) {
+  function patch(id: number, changes: Partial<ChatItem>) {
     const index = messages.value.findIndex((item) => item.id === id)
-    if (index > -1) messages.value[index] = { id, role: 'bot', text }
+    const current = messages.value[index]
+    if (!current) return
+    messages.value[index] = { ...current, ...changes }
+    revision.value++
+  }
+
+  /** 追加流式文本，首个片段到达后去掉加载动画 */
+  function appendDelta(id: number, delta: string) {
+    const index = messages.value.findIndex((item) => item.id === id)
+    const current = messages.value[index]
+    if (!current) return
+    messages.value[index] = { ...current, text: (current.text ?? '') + delta, loading: false }
+    revision.value++
   }
 
   /** 拉取当前用户的会话列表 */
@@ -96,6 +113,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** 新对话：清空消息，等首次提问时再创建会话 */
   function newChat() {
+    if (sending.value) return
     reset()
   }
 
@@ -105,8 +123,8 @@ export const useChatStore = defineStore('chat', () => {
     if (!text || sending.value || !auth.user) return
 
     messages.value.push({ id: ++seq, role: 'user', text })
-    const loadingId = ++seq
-    messages.value.push({ id: loadingId, role: 'bot', loading: true })
+    const botId = ++seq
+    messages.value.push({ id: botId, role: 'bot', text: '', loading: true, streaming: true })
     sending.value = true
 
     try {
@@ -115,11 +133,28 @@ export const useChatStore = defineStore('chat', () => {
         const created = await createSession(auth.user.id, text.slice(0, 30))
         sessionId.value = created.id
       }
-      replace(loadingId, await chatApi(text, sessionId.value, auth.user.id))
+
+      await streamChat(
+        text,
+        {
+          onDelta: (delta) => appendDelta(botId, delta),
+          onDone: ({ refsCount }) => patch(botId, { refsCount: refsCount || undefined }),
+        },
+        { sessionId: sessionId.value, userId: auth.user.id },
+      )
+
       await loadSessions()
     } catch (e) {
-      replace(loadingId, e instanceof Error ? e.message : '抱歉，服务暂时不可用，请稍后重试')
+      const message = e instanceof Error ? e.message : '抱歉，服务暂时不可用，请稍后重试'
+      const current = messages.value.find((item) => item.id === botId)
+      if (current?.text) {
+        // 已输出部分内容：保留原文，仅提示中断
+        appendDelta(botId, `\n\n（回答中断：${message}）`)
+      } else {
+        patch(botId, { text: message })
+      }
     } finally {
+      patch(botId, { loading: false, streaming: false })
       sending.value = false
     }
   }
@@ -137,6 +172,7 @@ export const useChatStore = defineStore('chat', () => {
     sessionId,
     sessions,
     loadingSessions,
+    revision,
     send,
     reset,
     newChat,

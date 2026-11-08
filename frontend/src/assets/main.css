@@ -46,6 +46,24 @@
     overflow-wrap: anywhere;
   }
 
+  /* 流式输出光标：跟在最后一段文字后面闪烁 */
+  .md-body-streaming > :last-child::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background: currentColor;
+    animation: md-caret 1s steps(2, start) infinite;
+  }
+
+  @keyframes md-caret {
+    to {
+      visibility: hidden;
+    }
+  }
+
   .md-body > :first-child {
     margin-top: 0;
   }

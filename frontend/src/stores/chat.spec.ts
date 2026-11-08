@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.mock('@/api/rag', () => ({ chat: vi.fn() }))
+vi.mock('@/api/rag', () => ({ streamChat: vi.fn() }))
 vi.mock('@/api/sessions', () => ({
   createSession: vi.fn(),
   listSessions: vi.fn(),
@@ -9,7 +9,7 @@ vi.mock('@/api/sessions', () => ({
   deleteSession: vi.fn(),
 }))
 
-import { chat as chatApi } from '@/api/rag'
+import { streamChat } from '@/api/rag'
 import { createSession, deleteSession, listMessages, listSessions } from '@/api/sessions'
 import type { ChatMessage, ChatSession } from '@/api/sessions'
 import { useAuthStore } from './auth'
@@ -37,11 +37,19 @@ function message(partial: Partial<ChatMessage>): ChatMessage {
   }
 }
 
+/** 让 streamChat 依次推送增量片段，并以 done 事件结束 */
+function mockStream(chunks: string[], refsCount = 0) {
+  vi.mocked(streamChat).mockImplementation(async (_question, handlers) => {
+    for (const chunk of chunks) handlers.onDelta?.(chunk)
+    handlers.onDone?.({ refsCount, refs: [] })
+  })
+}
+
 describe('stores/chat', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    vi.mocked(chatApi).mockReset()
+    vi.mocked(streamChat).mockReset()
     vi.mocked(createSession).mockReset()
     vi.mocked(listSessions).mockReset()
     vi.mocked(listMessages).mockReset()
@@ -60,13 +68,17 @@ describe('stores/chat', () => {
 
   it('首条提问会自动创建会话并带上会话 ID', async () => {
     vi.mocked(createSession).mockResolvedValue(SESSION)
-    vi.mocked(chatApi).mockResolvedValue('这是回答')
+    mockStream(['这是回答'])
     const chat = useChatStore()
 
     await chat.send('如何退款？')
 
     expect(createSession).toHaveBeenCalledWith('u-1', '如何退款？')
-    expect(chatApi).toHaveBeenCalledWith('如何退款？', 's-1', 'u-1')
+    expect(streamChat).toHaveBeenCalledWith(
+      '如何退款？',
+      expect.objectContaining({ onDelta: expect.any(Function) }),
+      { sessionId: 's-1', userId: 'u-1' },
+    )
     expect(chat.sessionId).toBe('s-1')
     expect(chat.messages.map((m) => m.role)).toEqual(['bot', 'user', 'bot'])
     expect(chat.messages.at(-1)?.text).toBe('这是回答')
@@ -74,25 +86,60 @@ describe('stores/chat', () => {
   })
 
   it('已有会话时复用，不重复创建', async () => {
-    vi.mocked(chatApi).mockResolvedValue('答案')
+    mockStream(['答案'])
     const chat = useChatStore()
     chat.sessionId = 's-1'
 
     await chat.send('第二个问题')
 
     expect(createSession).not.toHaveBeenCalled()
-    expect(chatApi).toHaveBeenCalledWith('第二个问题', 's-1', 'u-1')
+    expect(streamChat).toHaveBeenCalledWith(
+      '第二个问题',
+      expect.any(Object),
+      { sessionId: 's-1', userId: 'u-1' },
+    )
+  })
+
+  it('流式片段按顺序追加，并在结束时带上引用数量', async () => {
+    vi.mocked(createSession).mockResolvedValue(SESSION)
+    mockStream(['保修期', '为一年，', '以发票为准。'], 3)
+    const chat = useChatStore()
+
+    await chat.send('保修期多久？')
+
+    const bot = chat.messages.at(-1)
+    expect(bot?.text).toBe('保修期为一年，以发票为准。')
+    expect(bot?.refsCount).toBe(3)
+    expect(bot?.streaming).toBe(false)
+    expect(bot?.loading).toBe(false)
   })
 
   it('回答失败时把错误信息展示在气泡里', async () => {
     vi.mocked(createSession).mockResolvedValue(SESSION)
-    vi.mocked(chatApi).mockRejectedValue(new Error('向量化请求失败（模型 text-embedding-v4）'))
+    vi.mocked(streamChat).mockRejectedValue(new Error('向量化请求失败（模型 text-embedding-v4）'))
     const chat = useChatStore()
 
     await chat.send('问题')
 
     expect(chat.messages.at(-1)?.text).toContain('向量化请求失败')
     expect(chat.messages.at(-1)?.loading).toBeFalsy()
+    expect(chat.messages.at(-1)?.streaming).toBe(false)
+    expect(chat.sending).toBe(false)
+  })
+
+  it('流式中途失败时保留已输出的内容', async () => {
+    vi.mocked(createSession).mockResolvedValue(SESSION)
+    vi.mocked(streamChat).mockImplementation(async (_question, handlers) => {
+      handlers.onDelta?.('已生成一半')
+      throw new Error('连接中断')
+    })
+    const chat = useChatStore()
+
+    await chat.send('问题')
+
+    const bot = chat.messages.at(-1)
+    expect(bot?.text).toContain('已生成一半')
+    expect(bot?.text).toContain('回答中断：连接中断')
     expect(chat.sending).toBe(false)
   })
 
@@ -101,7 +148,7 @@ describe('stores/chat', () => {
 
     await chat.send('   ')
 
-    expect(chatApi).not.toHaveBeenCalled()
+    expect(streamChat).not.toHaveBeenCalled()
     expect(chat.messages).toHaveLength(1)
   })
 
@@ -111,7 +158,7 @@ describe('stores/chat', () => {
 
     await chat.send('问题')
 
-    expect(chatApi).not.toHaveBeenCalled()
+    expect(streamChat).not.toHaveBeenCalled()
   })
 
   it('打开历史会话会回填消息并计算引用数量', async () => {
