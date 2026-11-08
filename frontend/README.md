@@ -169,6 +169,19 @@ server {
 }
 ```
 
+### 容器部署（挂载 dist）
+
+仓库根目录的 `docker-compose.yml` 用 `nginx:1.27-alpine` 直接挂载 `frontend/dist` 与 `frontend/nginx.conf`：
+
+```bash
+pnpm build                 # 先产出 dist/
+cd .. && docker compose up -d
+# http://localhost:8081
+```
+
+`frontend/nginx.conf` 已包含：SPA 回退、`/assets/` 长缓存、`/api/` 反代到 `backend:8080`、
+SSE 关闭缓冲、`client_max_body_size 60m`。改完前端只需重新 `pnpm build`，无需重启容器。
+
 ## 测试
 
 ### 单元 / 组件测试（Vitest + @vue/test-utils + jsdom）

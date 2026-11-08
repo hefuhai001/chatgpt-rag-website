@@ -37,7 +37,9 @@
 chatgpt-rag-website/
 ├── backend/          # Spring Boot 3 后端：REST API + RAG 逻辑（详见 backend/README.md）
 ├── frontend/         # Vue 3 + Vite + TS 前端：登录、问答、文档管理（详见 frontend/README.md）
+│   └── nginx.conf    # 容器部署时的 Nginx 配置（SPA 回退 + /api 反代 + SSE 不缓冲）
 ├── milvus/           # Milvus 单机部署（docker compose，详见 milvus/README.md）
+├── docker-compose.yml # 挂载运行前端 dist 与后端 jar（不构建镜像）
 ├── docs/images/      # README 截图
 ├── .gitignore
 └── README.md         # 本文件
@@ -110,11 +112,46 @@ pnpm dev
 
 ---
 
+## Docker Compose 部署（挂载运行）
+
+不构建业务镜像：后端挂载 `backend/target/app.jar`，前端挂载 `frontend/dist`。
+
+```bash
+# 1. 先准备产物
+cd backend && mvn -DskipTests package           # → backend/target/app.jar
+cd ../frontend && pnpm install && pnpm build    # → frontend/dist
+
+# 2. 启动依赖（MySQL 需在宿主机 3306 运行）
+cd ../milvus && docker compose up -d
+
+# 3. 启动前后端
+cd .. && docker compose up -d
+```
+
+访问 <http://localhost:8081>；后端接口仍可直接访问 <http://localhost:8080>。
+
+| 服务 | 镜像 | 挂载 | 端口 |
+| ---- | ---- | ---- | ---- |
+| backend | `eclipse-temurin:17-jre` | `backend/target/app.jar` → `/app/app.jar`（只读） | 8080 |
+| frontend | `nginx:1.27-alpine` | `frontend/dist` → `/usr/share/nginx/html`（只读）<br>`frontend/nginx.conf` → `/etc/nginx/conf.d/default.conf`（只读） | 8081 |
+
+说明：
+
+- 密钥通过 `env_file: backend/.env` 注入（文件缺失也能启动）；容器内的 `MYSQL_URL` / `MILVUS_URI` 被覆盖为 `host.docker.internal`，指向宿主机上的 MySQL 与 Milvus
+- `pom.xml` 配置了 `finalName=app` 与 `spring-boot-maven-plugin`，因此产物固定为 `backend/target/app.jar`（可执行 fat jar）
+- 改完代码：重新 `package` / `build` 后执行 `docker compose restart backend`，前端静态资源无需重启容器（Nginx 直接读挂载目录）
+- 首次启动前务必先生成 `frontend/dist` 与 `backend/target/app.jar`，否则 Docker 会把不存在的路径创建成空目录，导致容器启动失败
+- `frontend/nginx.conf` 已为 SSE 关闭 `proxy_buffering`，并设置 300s 超时与 60m 上传上限
+- 需要 Docker Compose **v2.24+**（用到了 `env_file.required` 语法），`docker compose version` 可查看版本
+
+---
+
 ## 端口一览
 
 | 服务 | 端口 | 说明 |
 | ---- | ---- | ---- |
 | 前端 dev server | 5173 | `pnpm dev` |
+| 前端容器（Nginx） | 8081 | `docker compose up -d` 后访问 |
 | 后端 | 8080 | `mvn spring-boot:run`，接口文档 `/doc.html` |
 | MySQL | 3306 | 本地实例 |
 | Milvus | 19530 / 9091 | gRPC / 健康检查 |

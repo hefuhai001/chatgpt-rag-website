@@ -13,6 +13,8 @@
     <version>1.0-SNAPSHOT</version>
 
     <build>
+        <!-- 固定产物名为 app.jar，docker-compose 直接挂载 target/app.jar -->
+        <finalName>app</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -22,6 +24,11 @@
                     <source>17</source>
                     <target>17</target>
                 </configuration>
+            </plugin>
+            <!-- 打成可执行 fat jar（java -jar target/app.jar 直接启动），供 Docker 挂载运行 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
         </plugins>
     </build>

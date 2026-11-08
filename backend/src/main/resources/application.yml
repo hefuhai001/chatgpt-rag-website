@@ -41,8 +41,9 @@ spring:
 
 # Milvus 配置
 milvus:
-  uri: http://localhost:19530
-  token: root:Milvus
+  # 容器部署时用 MILVUS_URI / MILVUS_TOKEN 覆盖（如 http://host.docker.internal:19530）
+  uri: ${MILVUS_URI:http://localhost:19530}
+  token: ${MILVUS_TOKEN:root:Milvus}
   collection-name: pdf_rag_collection
   vector-dim: 1024  # Embedding向量维度
   # 每次问答检索的候选片段数（过滤后可能少于该值）

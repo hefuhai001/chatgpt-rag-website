@@ -91,6 +91,18 @@ mvn spring-boot:run
 - 接口文档：<http://localhost:8080/doc.html>
 - 启动时会自动：建库建表（`db/schema.sql`）、连接 Milvus 并确保 `pdf_rag_collection` 存在
 
+### 打包与容器运行
+
+```bash
+cd backend
+mvn -DskipTests package      # 产物固定为 target/app.jar（finalName=app + spring-boot-maven-plugin）
+java -jar target/app.jar     # 本地直接运行 fat jar
+```
+
+容器方式由仓库根目录的 `docker-compose.yml` 负责：`eclipse-temurin:17-jre` 镜像以只读方式挂载
+`backend/target/app.jar` 到 `/app/app.jar`，并用 `MILVUS_URI` / `MILVUS_TOKEN` 覆盖 `application.yml` 中的地址
+（容器内通过 `host.docker.internal` 访问宿主机的 MySQL 与 Milvus）。
+
 ## API
 
 | 方法 | 路径 | 说明 |
