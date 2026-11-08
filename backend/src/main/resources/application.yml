@@ -52,6 +52,13 @@ auth:
   # 令牌有效期（分钟），默认 12 小时；令牌存内存，服务重启后全部失效
   token-ttl-minutes: ${AUTH_TOKEN_TTL_MINUTES:720}
 
+# 文档分块（上传时生效；修改后需要重新上传文档，否则新旧分块会混在一起）
+rag:
+  # 每块 token 预算：中文约等于字数，英文约 4 字符 1 token
+  chunk-size-tokens: ${RAG_CHUNK_SIZE_TOKENS:400}
+  # 相邻块重叠比例，建议 0.10~0.15；0 表示不重叠
+  chunk-overlap-ratio: ${RAG_CHUNK_OVERLAP_RATIO:0.12}
+
 # Milvus 配置
 milvus:
   # 容器部署时用 MILVUS_URI / MILVUS_TOKEN 覆盖（如 http://host.docker.internal:19530）

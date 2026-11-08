@@ -11,6 +11,7 @@ import cn.pottercoding.utils.PdfReaderUtil;
 import cn.pottercoding.utils.TextSplitterUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -39,6 +40,18 @@ public class RagService {
     private final ChatHistoryService chatHistoryService;
 
     /**
+     * 每个分块的 token 预算，见 application.yml 的 rag.chunk-size-tokens
+     */
+    @Value("${rag.chunk-size-tokens:400}")
+    private int chunkSizeTokens = TextSplitterUtil.DEFAULT_CHUNK_TOKENS;
+
+    /**
+     * 相邻分块的重叠比例（0~0.5），见 application.yml 的 rag.chunk-overlap-ratio
+     */
+    @Value("${rag.chunk-overlap-ratio:0.12}")
+    private double chunkOverlapRatio = TextSplitterUtil.DEFAULT_OVERLAP_RATIO;
+
+    /**
      * 按本地路径导入 PDF（兼容原有 /import 接口）
      */
     public DocumentMeta importPdfByPath(String pdfPath) throws Exception {
@@ -57,7 +70,7 @@ public class RagService {
      */
     public DocumentMeta importPdf(InputStream in, String fileName, long sizeBytes) throws Exception {
         String pdfText = PdfReaderUtil.readPdfToString(in);
-        List<String> chunks = TextSplitterUtil.splitText(pdfText);
+        List<String> chunks = TextSplitterUtil.splitText(pdfText, chunkSizeTokens, chunkOverlapRatio);
         if (chunks.isEmpty()) {
             throw new IllegalArgumentException("未能从 PDF 中解析出文本内容");
         }
