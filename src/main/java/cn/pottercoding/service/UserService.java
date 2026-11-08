@@ -1,5 +1,6 @@
 package cn.pottercoding.service;
 
+import cn.pottercoding.entity.UserEntity;
 import cn.pottercoding.model.SysUser;
 import cn.pottercoding.model.UserProfile;
 import cn.pottercoding.repository.UserRepository;
@@ -7,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ public class UserService {
 
     private final UserRepository userRepository;
 
+    @Transactional
     public UserProfile register(String username, String rawPassword, String nickname) {
         String name = requireText(username, "用户名不能为空").trim();
         if (name.length() < USERNAME_MIN_LENGTH || name.length() > USERNAME_MAX_LENGTH) {
@@ -48,16 +51,17 @@ public class UserService {
                 true,
                 null,
                 null);
-        userRepository.insert(user);
-        return userRepository.findById(user.id()).map(UserProfile::from)
-                .orElseGet(() -> UserProfile.from(user));
+        // saveAndFlush：让 @CreationTimestamp 生成的创建时间在返回前就回填到实体
+        return UserProfile.from(userRepository.saveAndFlush(UserEntity.from(user)).toModel());
     }
 
+    @Transactional(readOnly = true)
     public UserProfile login(String username, String rawPassword) {
         String name = requireText(username, "用户名不能为空").trim();
         String password = requireText(rawPassword, "密码不能为空");
 
         SysUser user = userRepository.findByUsername(name)
+                .map(UserEntity::toModel)
                 .orElseThrow(() -> new IllegalArgumentException("用户名或密码错误"));
         if (!user.enabled()) {
             throw new IllegalArgumentException("账号已被禁用");
@@ -68,8 +72,10 @@ public class UserService {
         return UserProfile.from(user);
     }
 
+    @Transactional(readOnly = true)
     public UserProfile get(String id) {
         return userRepository.findById(id)
+                .map(UserEntity::toModel)
                 .map(UserProfile::from)
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + id));
     }
@@ -77,8 +83,13 @@ public class UserService {
     /**
      * 会话/消息归属校验用：用户必须存在
      */
+    @Transactional(readOnly = true)
     public SysUser requireUser(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("用户 ID 不能为空");
+        }
         return userRepository.findById(id)
+                .map(UserEntity::toModel)
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + id));
     }
 

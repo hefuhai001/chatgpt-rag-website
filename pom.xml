@@ -59,10 +59,10 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- JDBC + MySQL（文档登记表持久化） -->
+        <!-- Spring Data JPA + MySQL（用户 / 会话 / 对话记录 / 文档登记表） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
 
         <dependency>

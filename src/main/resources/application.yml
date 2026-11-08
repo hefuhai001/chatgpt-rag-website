@@ -26,6 +26,18 @@ spring:
       mode: always
       schema-locations: classpath:db/schema.sql
 
+  # Spring Data JPA / Hibernate
+  # 建表统一交给 db/schema.sql（显式索引与外键），因此关闭 Hibernate 自动建表
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Shanghai
+    show-sql: false
+
 # Milvus 配置
 milvus:
   uri: http://localhost:19530

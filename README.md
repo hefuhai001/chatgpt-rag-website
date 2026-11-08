@@ -47,7 +47,7 @@ PDF 文档 ──▶ PDFBox 解析 ──▶ 文本分块(512字符) ──▶ �
 | 大模型 | DeepSeek `deepseek-chat`（对话）、`text-embedding-v4`（1024 维向量） |
 | 模型调用 | `com.openai:openai-java` 4.28.0，走 OpenAI 兼容协议（DeepSeek / DashScope） |
 | 向量数据库 | Milvus `v2.5.4`（`milvus-sdk-java` 2.4.0） |
-| 元数据存储 | MySQL 8（`spring-boot-starter-jdbc`，文档登记表 `rag_document`） |
+| 关系存储 | MySQL 8 + **Spring Data JPA / Hibernate**（用户、会话、对话记录、文档登记表） |
 | 文档解析 | Apache PDFBox 2.0.30 |
 | API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
 | 前端 | 独立 `web/` 工程：Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind CSS v4（`@tailwindcss/vite`） |
@@ -329,6 +329,7 @@ Milvus 只能存向量，无法直接回答"有哪些文档"，因此单独在 M
 | `uploaded_at` | DATETIME(3) | 上传时间（带索引，列表按其倒序） |
 
 - 表结构定义在 `src/main/resources/db/schema.sql`，应用启动时由 `spring.sql.init` 自动执行（`CREATE TABLE IF NOT EXISTS`，可重复启动）。
+- 建表由 SQL 脚本统一管理，因此 `spring.jpa.hibernate.ddl-auto=none`（Hibernate 不自动建表）；实体在 `src/main/java/cn/pottercoding/entity/`，通过 Spring Data JPA Repository 访问。
 - 连接参数在 `application.yml` 的 `spring.datasource` 下，可用 `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` 覆盖；URL 里带 `createDatabaseIfNotExist=true`，**库不存在会自动创建**（默认库名 `rag`）。
 
 ### 用户 / 会话 / 对话记录表
@@ -362,8 +363,10 @@ chatgpt-rag-website/
 │   │   ├── RagController.java          # 文档 + 问答接口
 │   │   ├── UserController.java         # 注册 / 登录
 │   │   └── ChatSessionController.java  # 会话与对话记录
-│   ├── model/                          # DocumentMeta / SysUser / ChatSession / ChatMessage 等 record
-│   ├── repository/
+│   ├── model/                          # API 出参 record：DocumentMeta / SysUser / ChatSession / ChatMessage
+│   ├── entity/                         # JPA 实体：DocumentEntity / UserEntity / ChatSessionEntity / ChatMessageEntity
+│   ├── repository/                     # Spring Data JPA 接口（继承 JpaRepository）
+│   │   ├── DocumentRepository.java     # rag_document
 │   │   ├── UserRepository.java         # sys_user
 │   │   ├── ChatSessionRepository.java  # chat_session
 │   │   └── ChatMessageRepository.java  # chat_message
