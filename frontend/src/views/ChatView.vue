@@ -10,6 +10,16 @@ const input = ref('')
 const listEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 
+/** 已展开引用片段的机器人消息 id */
+const expandedRefs = ref<Set<number>>(new Set())
+
+function toggleRefs(id: number) {
+  const next = new Set(expandedRefs.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedRefs.value = next
+}
+
 const quicks = [
   { icon: 'shield-check', label: '产品保修期', text: '产品保修期是多久？' },
   { icon: 'rotate-ccw', label: '退款流程', text: '如何申请退款？' },
@@ -85,13 +95,42 @@ onMounted(scrollToBottom)
         "
       >
         <MarkdownMessage :text="m.text" :tone="m.role" :streaming="m.streaming" />
-        <span
-          v-if="m.role === 'bot' && m.refsCount"
-          class="mt-1.5 flex items-center gap-1 text-[11px] text-slate-400"
+        <div
+          v-if="m.role === 'bot' && m.refs?.length"
+          class="mt-2 border-t border-slate-100 pt-2"
         >
-          <span v-icon="'book-open'" class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"></span>
-          引用 {{ m.refsCount }} 段文档内容
-        </span>
+          <button
+            type="button"
+            @click="toggleRefs(m.id)"
+            class="flex w-full items-center gap-1 text-[11px] text-slate-400 transition hover:text-primary-600"
+          >
+            <span v-icon="'book-open'" class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"></span>
+            参考 {{ m.refs.length }} 个知识片段
+            <span
+              v-icon="expandedRefs.has(m.id) ? 'chevron-up' : 'chevron-down'"
+              class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
+            ></span>
+          </button>
+
+          <ul v-if="expandedRefs.has(m.id)" class="mt-2 space-y-2">
+            <li
+              v-for="(ref, index) in m.refs"
+              :key="`${m.id}-${index}`"
+              class="rounded-lg bg-slate-50 px-3 py-2 text-[12px] leading-relaxed text-slate-500"
+            >
+              <div class="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span class="flex min-w-0 items-center gap-1">
+                  <span class="inline-flex h-3 w-3 shrink-0 [&>svg]:h-full [&>svg]:w-full" v-icon="'file-text'"></span>
+                  <span class="truncate">{{ ref.source || '未知来源' }}</span>
+                </span>
+                <span v-if="ref.score" class="shrink-0 tabular-nums">
+                  相似度 {{ ref.score.toFixed(2) }}
+                </span>
+              </div>
+              <p class="whitespace-pre-line">{{ ref.text }}</p>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
   </main>

@@ -4,6 +4,7 @@ RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` �
 
 - **登录 / 注册**：用户名密码登录（BCrypt 存储），登录态存 `localStorage`，路由守卫拦截未登录访问
 - **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → **SSE 流式逐字展示**答案；首条提问自动创建会话
+- **引用溯源**：回答下方「参考 N 个知识片段」可展开，查看来源文件名、COSINE 相似度与片段原文
 - **会话历史**：侧边栏列出历史会话，点击加载完整对话记录，支持删除会话
 - **文档管理**：拖拽/点击上传 PDF，展示入库文档列表，支持单篇删除与一键清空
 
@@ -69,7 +70,7 @@ frontend/
     │   └── sessions.ts         # 会话列表、消息记录、删除会话
     ├── stores/
     │   ├── auth.ts             # 登录态（localStorage 持久化）
-    │   ├── chat.ts             # 消息、当前会话、会话列表、发送（流式追加 + revision）
+    │   ├── chat.ts             # 消息、当前会话、会话列表、发送（流式追加 + revision + refs 解析）
     │   ├── documents.ts        # 文档列表、分块总数、加载状态
     │   └── ui.ts               # 移动端侧边栏抽屉开关
     ├── components/
@@ -121,13 +122,23 @@ postEventStream(path, body, (event) => { ... })
 // api/rag.ts：业务封装
 await streamChat(question, {
   onDelta: (text) => { /* 追加到气泡 */ },
-  onDone: ({ refsCount }) => { /* 展示引用数量 */ },
+  onDone: ({ refs }) => { /* refs: {source, score, text}[] */ },
 }, { sessionId, userId })
 ```
 
 后端事件流为 `start → delta(多次) → done`，异常时以 `error` 结尾并携带 `message`。
+`done.refs` 是**经过相似度阈值过滤**的真实命中片段（`source` / `score` / `text`），数量即界面上的 N。
+
 `stores/chat.ts` 先插入 `{ loading: true, streaming: true }` 的占位气泡，收到首个 `delta` 后转为逐字追加；
 `revision` 每次追加自增，`ChatView` 监听它自动滚到底部；气泡末尾的闪烁光标由 `.md-body-streaming` 的 CSS 实现。
+
+### 引用展示
+
+`ChatView` 在机器人气泡底部渲染「参考 N 个知识片段」，点击展开 `refs` 列表：来源文件名、`score.toFixed(2)` 与原文。
+历史消息的 `refs` 存于 `chat_message.refs`，`stores/chat.ts` 的 `parseRefs()` 同时兼容：
+
+- 新格式：`[{"source":"x.pdf","score":0.87,"text":"..."}]`
+- 旧格式：`["片段A","片段B"]`（来源为空、相似度按 0 处理）
 
 ## 构建与部署
 
@@ -171,7 +182,7 @@ pnpm test:unit:watch   # watch 模式
 | -------- | -------- |
 | `src/api/http.spec.ts` | fetch 封装：JSON 解析、请求头与 body、后端 message 透传、非 JSON 错误回退、纯文本与 FormData、DELETE、SSE 分帧解析 |
 | `src/stores/auth.spec.ts` | localStorage 恢复/损坏兜底、登录成功持久化、失败不改状态、注册即登录、昵称回退、退出清理 |
-| `src/stores/chat.spec.ts` | 首问自动建会话、复用已有会话、流式增量拼接与引用数量、中断保留部分回答、失败提示、空白/未登录不发请求、历史回填与引用计数、空会话兜底、删除会话与重置 |
+| `src/stores/chat.spec.ts` | 首问自动建会话、复用已有会话、流式增量拼接与引用片段、中断保留部分回答、失败提示、空白/未登录不发请求、历史回填（新/旧 refs 格式）、空会话兜底、删除会话与重置 |
 | `src/stores/documents.spec.ts` | 列表加载与分块汇总、接口失败兜底 |
 | `src/views/LoginView.spec.ts` | 空表单校验、登录成功跳转、错误提示、注册模式校验与带昵称注册 |
 | `src/components/AppSidebar.spec.ts` | 用户/知识库统计展示、会话列表渲染、点击会话跳转、删除确认（确认/取消）、退出登录 |

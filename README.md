@@ -23,7 +23,8 @@
 
 - **用户体系**：注册 / 登录（BCrypt 存储密码），前端路由守卫，登录态保存在浏览器
 - **文档管理**：拖拽/点击上传 PDF，自动解析 → 分块 → 向量化 → 入库；支持列表、单篇删除、清空知识库
-- **知识库问答（SSE 流式）**：问题向量化 → Milvus 相似度检索（TopK=3）→ 拼接上下文 → 大模型生成，答案通过 SSE 逐字推送到前端
+- **知识库问答（SSE 流式）**：问题向量化 → Milvus 检索 TopK=5 并按相似度阈值过滤 → 拼接上下文 → 大模型生成，答案通过 SSE 逐字推送
+- **引用可溯源**：回答下方显示「参考 N 个知识片段」，展开可看来源文件名、COSINE 相似度与原文，N 为真实命中数
 - **会话历史**：首问自动建会话，侧边栏按时间倒序列出历史，点击回看完整对话与引用片段
 - **自动初始化**：启动时自动建 MySQL 表、自动创建/校验 Milvus 集合
 - **密钥外置**：所有密钥与数据源配置集中在 `backend/.env`，仓库内不含真实密钥
@@ -125,10 +126,10 @@ pnpm dev
 ## 测试
 
 ```bash
-# 后端（68 个用例，不依赖 Milvus / MySQL / Key）
+# 后端（69 个用例，不依赖 Milvus / MySQL / Key）
 cd backend && mvn test
 
-# 前端单元 / 组件测试（49 个用例）
+# 前端单元 / 组件测试（50 个用例）
 cd frontend && pnpm test:unit
 
 # 前端 E2E 冒烟（首次需 npx playwright install）
@@ -147,6 +148,7 @@ cd frontend && pnpm test:e2e
 | 接口返回 XML 而非 JSON | 类路径存在 `jackson-dataformat-xml`，请求带上 `Accept: application/json` |
 | 前端页面空白 / 接口 404 | 确认后端已在 8080 启动，或检查 `frontend/vite.config.ts` 的代理目标 |
 | 回答没有逐字出现，最后一次性刷出 | 反向代理缓冲了 SSE：Nginx 需在 `/api/` 上设置 `proxy_buffering off`（见 `frontend/README.md`），Vite 开发代理无需配置 |
+| 引用数量变少，或某次完全不显示引用 | 检索已按 `MILVUS_SEARCH_SCORE_THRESHOLD`（默认 0.5）过滤，只统计真正命中的片段；相关结果被漏掉时在 `.env` 中调低（如 0.4） |
 
 更多排查细节见各子项目 README。
 

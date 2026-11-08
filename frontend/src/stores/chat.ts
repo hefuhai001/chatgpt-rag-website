@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { streamChat } from '@/api/rag'
+import { streamChat, type RagRef } from '@/api/rag'
 import {
   createSession,
   deleteSession,
@@ -22,15 +22,36 @@ export interface ChatItem {
   loading?: boolean
   /** 正在流式输出（展示光标） */
   streaming?: boolean
-  /** 回答引用的知识库片段数量（历史消息才有） */
-  refsCount?: number
+  /** 回答引用的知识库片段（含来源与相似度） */
+  refs?: RagRef[]
 }
 
-function parseRefsCount(refs: string | null): number | undefined {
+function toRef(item: unknown): RagRef | null {
+  // 旧版本只存了字符串数组（["片段"]），这里做兼容
+  if (typeof item === 'string') {
+    return item ? { source: '', score: 0, text: item } : null
+  }
+  if (item && typeof item === 'object') {
+    const raw = item as Record<string, unknown>
+    const text = typeof raw.text === 'string' ? raw.text : ''
+    if (!text) return null
+    return {
+      source: typeof raw.source === 'string' ? raw.source : '',
+      score: typeof raw.score === 'number' ? raw.score : 0,
+      text,
+    }
+  }
+  return null
+}
+
+/** 解析历史消息里存的 refs JSON（新格式为对象数组，旧格式为字符串数组） */
+function parseRefs(refs: string | null): RagRef[] | undefined {
   if (!refs) return undefined
   try {
     const parsed: unknown = JSON.parse(refs)
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed.length : undefined
+    if (!Array.isArray(parsed)) return undefined
+    const list = parsed.map(toRef).filter((ref): ref is RagRef => ref !== null)
+    return list.length > 0 ? list : undefined
   } catch {
     return undefined
   }
@@ -103,7 +124,7 @@ export const useChatStore = defineStore('chat', () => {
         id: ++seq,
         role: m.role === 'user' ? 'user' : 'bot',
         text: m.content,
-        refsCount: m.role === 'user' ? undefined : parseRefsCount(m.refs),
+        refs: m.role === 'user' ? undefined : parseRefs(m.refs),
       }))
       if (!messages.value.length) messages.value = [welcome()]
     } catch {
@@ -138,7 +159,7 @@ export const useChatStore = defineStore('chat', () => {
         text,
         {
           onDelta: (delta) => appendDelta(botId, delta),
-          onDone: ({ refsCount }) => patch(botId, { refsCount: refsCount || undefined }),
+          onDone: ({ refs }) => patch(botId, { refs: refs.length > 0 ? refs : undefined }),
         },
         { sessionId: sessionId.value, userId: auth.user.id },
       )

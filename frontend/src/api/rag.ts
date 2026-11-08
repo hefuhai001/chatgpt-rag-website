@@ -8,11 +8,21 @@ export interface DocumentMeta {
   uploadedAt: string
 }
 
+/** 检索命中的知识库片段（后端已按相似度阈值过滤） */
+export interface RagRef {
+  /** 来源文件名 */
+  source: string
+  /** COSINE 相似度，越大越相似 */
+  score: number
+  /** 片段正文 */
+  text: string
+}
+
 export interface StreamChatHandlers {
   /** 收到一段增量文本 */
   onDelta?: (text: string) => void
-  /** 回答结束，带回引用片段数量与内容 */
-  onDone?: (payload: { refsCount: number; refs: string[] }) => void
+  /** 回答结束，带回引用片段（数量即 refs.length） */
+  onDone?: (payload: { refs: RagRef[] }) => void
 }
 
 export interface StreamChatOptions {
@@ -59,8 +69,8 @@ export async function streamChat(
         return
       }
       if (event === 'done') {
-        const payload = JSON.parse(data) as { refsCount?: number; refs?: string[] }
-        handlers.onDone?.({ refsCount: payload.refsCount ?? 0, refs: payload.refs ?? [] })
+        const payload = JSON.parse(data) as { refs?: RagRef[] }
+        handlers.onDone?.({ refs: payload.refs ?? [] })
         return
       }
       if (event === 'error') {

@@ -9,7 +9,7 @@ vi.mock('@/api/sessions', () => ({
   deleteSession: vi.fn(),
 }))
 
-import { streamChat } from '@/api/rag'
+import { streamChat, type RagRef } from '@/api/rag'
 import { createSession, deleteSession, listMessages, listSessions } from '@/api/sessions'
 import type { ChatMessage, ChatSession } from '@/api/sessions'
 import { useAuthStore } from './auth'
@@ -37,11 +37,13 @@ function message(partial: Partial<ChatMessage>): ChatMessage {
   }
 }
 
+const REF: RagRef = { source: '保修政策.pdf', score: 0.87, text: '保修期为一年' }
+
 /** 让 streamChat 依次推送增量片段，并以 done 事件结束 */
-function mockStream(chunks: string[], refsCount = 0) {
+function mockStream(chunks: string[], refs: RagRef[] = []) {
   vi.mocked(streamChat).mockImplementation(async (_question, handlers) => {
     for (const chunk of chunks) handlers.onDelta?.(chunk)
-    handlers.onDone?.({ refsCount, refs: [] })
+    handlers.onDone?.({ refs })
   })
 }
 
@@ -100,16 +102,16 @@ describe('stores/chat', () => {
     )
   })
 
-  it('流式片段按顺序追加，并在结束时带上引用数量', async () => {
+  it('流式片段按顺序追加，并在结束时带上引用片段', async () => {
     vi.mocked(createSession).mockResolvedValue(SESSION)
-    mockStream(['保修期', '为一年，', '以发票为准。'], 3)
+    mockStream(['保修期', '为一年，', '以发票为准。'], [REF])
     const chat = useChatStore()
 
     await chat.send('保修期多久？')
 
     const bot = chat.messages.at(-1)
     expect(bot?.text).toBe('保修期为一年，以发票为准。')
-    expect(bot?.refsCount).toBe(3)
+    expect(bot?.refs).toEqual([REF])
     expect(bot?.streaming).toBe(false)
     expect(bot?.loading).toBe(false)
   })
@@ -161,10 +163,15 @@ describe('stores/chat', () => {
     expect(streamChat).not.toHaveBeenCalled()
   })
 
-  it('打开历史会话会回填消息并计算引用数量', async () => {
+  it('打开历史会话会回填消息与引用片段', async () => {
     vi.mocked(listMessages).mockResolvedValue([
       message({ id: 'm-1', role: 'user', content: '如何退款？' }),
-      message({ id: 'm-2', role: 'assistant', content: '在订单页申请。', refs: '["片段A","片段B"]' }),
+      message({
+        id: 'm-2',
+        role: 'assistant',
+        content: '在订单页申请。',
+        refs: '[{"source":"退款说明.pdf","score":0.72,"text":"片段A"},{"source":"FAQ.pdf","score":0.66,"text":"片段B"}]',
+      }),
     ])
     const chat = useChatStore()
 
@@ -174,7 +181,24 @@ describe('stores/chat', () => {
     expect(chat.messages).toHaveLength(2)
     expect(chat.messages[0]?.role).toBe('user')
     expect(chat.messages[1]?.role).toBe('bot')
-    expect(chat.messages[1]?.refsCount).toBe(2)
+    expect(chat.messages[1]?.refs).toEqual([
+      { source: '退款说明.pdf', score: 0.72, text: '片段A' },
+      { source: 'FAQ.pdf', score: 0.66, text: '片段B' },
+    ])
+  })
+
+  it('兼容旧版历史数据（refs 为字符串数组）', async () => {
+    vi.mocked(listMessages).mockResolvedValue([
+      message({ id: 'm-1', role: 'assistant', content: '旧回答', refs: '["片段A","片段B"]' }),
+    ])
+    const chat = useChatStore()
+
+    await chat.openSession('s-1')
+
+    expect(chat.messages[0]?.refs).toEqual([
+      { source: '', score: 0, text: '片段A' },
+      { source: '', score: 0, text: '片段B' },
+    ])
   })
 
   it('空会话回退到欢迎语', async () => {
