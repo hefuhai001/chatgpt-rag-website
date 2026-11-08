@@ -1,6 +1,6 @@
-# 企业智能知识库 · 前端
+# 企业智能知识库 · 前端（frontend）
 
-RAG 知识库问答系统的前端工程，后端为同仓库根目录下的 Spring Boot 服务（只提供 `/api/**` 接口）。
+RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` 下的 Spring Boot 服务（只提供 `/api/**` 接口）。
 
 - **登录 / 注册**：用户名密码登录（BCrypt 存储），登录态存 `localStorage`，路由守卫拦截未登录访问
 - **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → 展示答案；首条提问自动创建会话
@@ -27,9 +27,10 @@ pnpm install
 pnpm dev          # http://localhost:5173
 ```
 
-开发前请先启动后端（仓库根目录）：
+开发前请先启动后端（同级目录 `../backend`）：
 
 ```bash
+cd ../backend
 mvn spring-boot:run    # http://localhost:8080
 ```
 
@@ -52,7 +53,7 @@ server: {
 ## 目录结构
 
 ```
-web/
+frontend/
 ├── index.html                  # HTML 模板：标题、Lucide CDN、body 基础类
 ├── vite.config.ts              # 插件（含 @tailwindcss/vite）与 /api 代理
 └── src/
@@ -117,7 +118,7 @@ Nginx 部署示例（静态资源 + API 反代）：
 ```nginx
 server {
     listen 80;
-    root /usr/share/nginx/html;          # 指向 web/dist
+    root /usr/share/nginx/html;          # 指向 frontend/dist
 
     location / {
         try_files $uri $uri/ /index.html;   # history 路由回退

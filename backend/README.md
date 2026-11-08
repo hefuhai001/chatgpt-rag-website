@@ -1,0 +1,188 @@
+# 企业智能知识库 · 后端（backend）
+
+Spring Boot 服务，对外只提供 `/api/**` REST 接口：文档解析入库、RAG 问答、用户与对话记录管理。
+前端工程在同级目录 `../frontend`，向量库部署在 `../milvus`。
+
+## 技术栈
+
+| 类别 | 技术 |
+| ---- | ---- |
+| 框架 | Spring Boot 3.4.13 / Java 17 |
+| 持久层 | Spring Data JPA（Hibernate）+ MySQL 8 |
+| 向量库 | Milvus 2.5.4（`milvus-sdk-java` 2.4.0） |
+| 模型调用 | `com.openai:openai-java` 4.28.0，OpenAI 兼容协议（DeepSeek / DashScope） |
+| 文档解析 | Apache PDFBox 2.0.30 |
+| 密码加密 | `spring-security-crypto` 的 BCrypt（未引入完整 Spring Security） |
+| API 文档 | Knife4j 4.5.0（Swagger / OpenAPI 3） |
+| 构建 | Maven |
+
+## 目录结构
+
+```
+backend/
+├── pom.xml
+├── .env / .env.example                      # 密钥与数据源配置（.env 已 gitignore）
+└── src/
+    ├── main/java/cn/pottercoding/
+    │   ├── RagDemoApplication.java
+    │   ├── client/          # ChatClient（对话）、EmbeddingClient（向量化）
+    │   ├── config/          # WebConfig（CORS）
+    │   ├── controller/      # RagController / UserController / ChatSessionController
+    │   ├── entity/          # JPA 实体：Document / User / ChatSession / ChatMessage
+    │   ├── model/           # 对外出参 record
+    │   ├── repository/      # Spring Data JPA 接口
+    │   ├── service/         # RagService / UserService / ChatHistoryService / DocumentRegistry
+    │   └── utils/           # MilvusUtil / PdfReaderUtil / TextSplitterUtil / TimeUtil
+    ├── main/resources/
+    │   ├── application.yml
+    │   └── db/schema.sql    # 启动时自动执行的建表脚本
+    └── test/java/           # 单元测试 + 集成测试
+```
+
+## 配置
+
+配置集中在 **`backend/.env`**（参考 `.env.example`），`application.yml` 里不含任何密钥，可安全提交。
+
+```dotenv
+# 对话模型（DeepSeek）
+DEEPSEEK_API_KEY=sk-xxx
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+DEEPSEEK_MODEL=deepseek-chat
+
+# 向量化模型（阿里云百炼，DeepSeek 不提供 Embedding 接口）
+EMBEDDING_API_KEY=sk-xxx
+EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+EMBEDDING_MODEL=text-embedding-v4
+EMBEDDING_DIMENSIONS=1024
+
+# MySQL
+MYSQL_URL=jdbc:mysql://localhost:3306/rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+MYSQL_USERNAME=root
+MYSQL_PASSWORD=your-password
+```
+
+| 配置项 | `.env` 变量 | 默认值 |
+| ------ | ----------- | ------ |
+| `chat.api-key` | `DEEPSEEK_API_KEY` | 无（必填，缺失启动报错） |
+| `chat.base-url` | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` |
+| `chat.model` | `DEEPSEEK_MODEL` | `deepseek-chat` |
+| `embedding.api-key` | `EMBEDDING_API_KEY` / `DASHSCOPE_API_KEY` | 无（必填） |
+| `embedding.base-url` | `EMBEDDING_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `embedding.model` | `EMBEDDING_MODEL` | `text-embedding-v4` |
+| `embedding.dimensions` | `EMBEDDING_DIMENSIONS` | 与 `milvus.vector-dim` 一致（1024） |
+| `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `rag` 库，自动创建 |
+
+> `.env` 通过 `spring.config.import: optional:file:.env[.properties]` 导入，路径相对于**启动目录**，
+> 因此请在 `backend/` 下执行 Maven 命令。
+
+## 启动
+
+```bash
+cd backend
+# 1. 准备配置
+cp .env.example .env        # Windows: copy .env.example .env
+# 2. 启动（需先启动 Milvus 与 MySQL）
+mvn spring-boot:run
+```
+
+- 服务端口：`8080`
+- 接口文档：<http://localhost:8080/doc.html>
+- 启动时会自动：建库建表（`db/schema.sql`）、连接 Milvus 并确保 `pdf_rag_collection` 存在
+
+## API
+
+| 方法 | 路径 | 说明 |
+| ---- | ---- | ---- |
+| `POST` | `/api/users/register` | 注册：`{"username","password","nickname"}` |
+| `POST` | `/api/users/login` | 登录：`{"username","password"}`（返回用户信息，不签发 token） |
+| `GET` | `/api/users/{id}` | 查询用户 |
+| `POST` | `/api/sessions` | 新建会话：`{"userId","title"}` |
+| `GET` | `/api/sessions?userId={id}` | 会话列表（按最后活跃时间倒序） |
+| `GET` | `/api/sessions/{id}/messages` | 会话内消息（时间正序） |
+| `DELETE` | `/api/sessions/{id}` | 删除会话（消息级联删除） |
+| `POST` | `/api/rag/documents` | 上传 PDF（`multipart/form-data`，字段名 `file`） |
+| `GET` | `/api/rag/documents` | 已入库文档列表 |
+| `DELETE` | `/api/rag/documents/{id}` | 删除文档及其全部分块 |
+| `DELETE` | `/api/rag/documents` | 清空知识库 |
+| `POST` | `/api/rag/chat` | 问答：`{"question","sessionId?","userId?"}`，返回**纯文本**答案 |
+| `GET` | `/api/rag/import` | 按服务器本地路径导入 PDF（兼容旧用法） |
+
+示例：
+
+```bash
+curl -X POST http://localhost:8080/api/users/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"tester","password":"123456"}'
+
+curl -X POST http://localhost:8080/api/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<userId>","title":"保修咨询"}'
+
+curl -X POST http://localhost:8080/api/rag/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question":"保修期多久？","sessionId":"<sessionId>","userId":"<userId>"}'
+```
+
+## 数据模型
+
+### MySQL（`db/schema.sql`，启动时自动创建）
+
+| 表 | 关键字段 | 说明 |
+| -- | -------- | ---- |
+| `rag_document` | `id`、`file_name`、`chunk_count`、`size_bytes`、`uploaded_at` | 文档登记表（Milvus 无法枚举文档） |
+| `sys_user` | `id`、`username`（唯一）、`password`（BCrypt）、`nickname`、`enabled` | 用户表 |
+| `chat_session` | `id`、`user_id`（FK 级联）、`title`、`message_count`、`updated_at` | 会话表，标题取首个提问前 30 字 |
+| `chat_message` | `id`、`session_id`（FK 级联）、`user_id`、`role`、`content`、`refs` | 对话记录，`refs` 存检索片段 JSON |
+
+建表由 SQL 脚本统一管理，因此 `spring.jpa.hibernate.ddl-auto=none`；实体在 `entity/` 包，出参为 `model/` 下的 record。
+
+### Milvus 集合 `pdf_rag_collection`
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `id` | Int64 | 主键，autoID |
+| `text` | VarChar(2000) | 文本分块 |
+| `source` | VarChar(512) | 来源文件名（按文档删除） |
+| `vector` | FloatVector(1024) | 文本向量，`AUTOINDEX` + `COSINE` |
+
+> 启动时会 `describeCollection` 检查 `source` 字段，schema 不匹配则**自动删表重建**（数据会清空）。
+
+## 测试
+
+```bash
+cd backend
+mvn test       # 62 个用例，不依赖 Milvus / MySQL / API Key
+```
+
+| 测试类 | 类型 | 覆盖内容 |
+| ------ | ---- | -------- |
+| `UserServiceTest` | Mockito | 注册校验、重复用户名、BCrypt 入库、登录成功/失败/禁用 |
+| `ChatHistoryServiceTest` | Mockito | 默认标题、长标题截断、首问生成标题、消息计数、异常分支 |
+| `RagServiceTest` | Mockito | Prompt 拼接、refs、带会话落库顺序、越权拦截 |
+| `DocumentRegistryTest` | Mockito | 实体↔record 映射、按文件名查最新、删除/清空 |
+| `UserControllerTest` / `ChatSessionControllerTest` | MockMvc | 出入参与 200/400、错误信息透传、响应不含密码 |
+| `RepositoryIntegrationTest` | `@DataJpaTest` + H2 | 唯一约束、会话消息读写、文档排序与删除 |
+| `TimeUtilTest` / `TextSplitterUtilTest` | 单测 | 时间转换、文本分块边界 |
+
+集成测试使用 H2 内存库并由 Hibernate `create-drop` 建表，不会影响本地 MySQL。
+
+## 常见问题
+
+### 上传/问答返回 500，日志里有 `Invocation of init method failed`（milvusUtil）
+
+Milvus 挂了或 MinIO 的桶被删除，见 `../milvus/README.md` 的「不要删除 a-bucket」。
+
+### 向量化 400：`Access denied ... account is in good standing`
+
+阿里云百炼账号欠费或未结清账单（响应 `code: Arrearage`），与模型名无关。
+到 [百炼控制台](https://bailian.console.aliyun.com) 充值/结清后重试，或换用其他 OpenAI 兼容的 Embedding 服务。
+
+### 上传成功但接口返回 500（Jackson 版本冲突）
+
+Spring Boot 3.4 / Spring Framework 6.2 需要 Jackson 2.18+。不要在 `pom.xml` 中显式锁定旧的 Jackson 版本，
+否则会抛 `NoSuchMethodError: 'PropertyName PropertyName.merge(...)'`。
+
+### 接口返回 XML 而不是 JSON
+
+类路径上有 `jackson-dataformat-xml`（Knife4j 带入），请求不带 `Accept` 头时可能被协商成 XML。
+调用方带上 `Accept: application/json` 即可。

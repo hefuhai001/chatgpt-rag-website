@@ -3,7 +3,8 @@ server:
 
 spring:
   config:
-    # 把项目根目录的 .env 当作 properties 文件导入（.env 已被 .gitignore 忽略）
+    # 把 backend/.env 当作 properties 文件导入（.env 已被 .gitignore 忽略）
+    # 注意：路径相对于启动进程的工作目录，请在 backend/ 目录下执行 mvn spring-boot:run
     # optional: 前缀表示文件不存在时也不报错
     import: optional:file:.env[.properties]
   servlet:
