@@ -17,7 +17,7 @@ frontend ── 开发：Vite dev server :5173（/api 代理）
   ▼
 backend（Spring Boot :8080）
   ├─▶ Milvus :19530       向量 + 文本分块（pdf_rag_collection）
-  ├─▶ MySQL :3306         用户 / 会话 / 消息 / 文档登记（rag 库）
+  ├─▶ MySQL :3306         用户 / 会话 / 消息 / 文档登记（db_chatgpt_rag 库）
   ├─▶ 对话模型             DeepSeek deepseek-chat（OpenAI 兼容，stream=true）
   └─▶ 向量化模型           阿里云百炼 text-embedding-v4（OpenAI 兼容）
 ```
@@ -30,7 +30,7 @@ backend（Spring Boot :8080）
 
 | 包 | 职责 | 关键类 |
 | -- | ---- | ------ |
-| `controller` | 只做参数校验与协议转换，不含业务逻辑 | `RagController`（文档 + SSE 问答）、`UserController`、`ChatSessionController` |
+| `controller` | 只做参数校验与协议转换，不含业务逻辑；错误统一由 `GlobalExceptionHandler` 转成 `{"message"}` | `RagController`（文档 + SSE 问答）、`UserController`、`ChatSessionController` |
 | `service` | 业务编排与事务边界 | `RagService`（RAG 主流程）、`ChatHistoryService`（会话/消息读写）、`UserService`、`DocumentRegistry` |
 | `client` | 外部模型调用，屏蔽供应商差异 | `ChatClient`（流式对话）、`EmbeddingClient`（向量化 + 错误翻译） |
 | `utils` | 工具与资源管理 | `MilvusUtil`（集合管理 + 检索）、`PdfReaderUtil`、`TextSplitterUtil`、`TimeUtil` |
@@ -174,4 +174,5 @@ POST /api/rag/documents (multipart, 字段名 file)
 - **无重排与混合检索**：纯向量召回，无 BM25 / rerank
 - **无分块重叠**：512 字符硬切，跨块的语义会被切断
 - **无分页**：文档列表与会话列表一次性返回
-- **SSE 无续传**：断线后本次回答不重试，已生成部分保留在页面与历史中
+- **SSE 无续传**：断线后本次回答不重试，已生成部分保留在页面与历史中；
+  前端提供「停止」按钮，通过 `AbortController` 主动中断本次生成
