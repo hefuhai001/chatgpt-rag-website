@@ -96,10 +96,29 @@ public class RagController {
     }
 
     /**
-     * RAG 问答接口
+     * RAG 问答接口。
+     * 请求体：{"question": "...", "sessionId": "可选", "userId": "可选"}
+     * 传 sessionId 时会把提问与回答写入 chat_message（会话需先通过 /api/sessions 创建）。
      */
     @PostMapping("/chat")
-    public String chat(@RequestBody Map<String, Object> map) throws Exception {
-        return ragService.ragChat(map.get("question").toString());
+    public ResponseEntity<?> chat(@RequestBody Map<String, Object> map) {
+        Object question = map.get("question");
+        if (question == null || question.toString().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "question 不能为空"));
+        }
+        try {
+            return ResponseEntity.ok(ragService.chat(
+                    question.toString(),
+                    asText(map.get("sessionId")),
+                    asText(map.get("userId"))).answer());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    private static String asText(Object value) {
+        return value == null ? null : value.toString();
     }
 }

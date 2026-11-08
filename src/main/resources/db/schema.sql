@@ -1,3 +1,7 @@
+-- ===========================================================================
+-- 应用表结构：应用启动时由 spring.sql.init 自动执行（可重复执行）
+-- ===========================================================================
+
 -- 已入库文档登记表（Milvus 只存向量，无法枚举"有哪些文档"，因此单独用 MySQL 维护）
 CREATE TABLE IF NOT EXISTS rag_document
 (
@@ -12,3 +16,59 @@ CREATE TABLE IF NOT EXISTS rag_document
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='RAG 文档登记表';
+
+-- ---------------------------------------------------------------------------
+-- 用户表
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_user
+(
+    id         VARCHAR(64)  NOT NULL COMMENT '用户 ID（UUID）',
+    username   VARCHAR(64)  NOT NULL COMMENT '登录名',
+    password   VARCHAR(100) NOT NULL COMMENT '密码（BCrypt 哈希，不存明文）',
+    nickname   VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '昵称',
+    enabled    TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 禁用',
+    created_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    updated_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_sys_user_username (username)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='系统用户表';
+
+-- ---------------------------------------------------------------------------
+-- 会话表
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_session
+(
+    id            VARCHAR(64)  NOT NULL COMMENT '会话 ID（UUID）',
+    user_id       VARCHAR(64)  NOT NULL COMMENT '所属用户 ID',
+    title         VARCHAR(128) NOT NULL DEFAULT '新会话' COMMENT '会话标题（取首个提问的前 30 字）',
+    message_count INT          NOT NULL DEFAULT 0 COMMENT '消息条数（含提问与回答）',
+    created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    updated_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '最后活跃时间',
+    PRIMARY KEY (id),
+    KEY idx_chat_session_user (user_id, updated_at),
+    CONSTRAINT fk_chat_session_user FOREIGN KEY (user_id) REFERENCES sys_user (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='对话会话表';
+
+-- ---------------------------------------------------------------------------
+-- 对话记录表
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_message
+(
+    id         VARCHAR(64) NOT NULL COMMENT '消息 ID（UUID）',
+    session_id VARCHAR(64) NOT NULL COMMENT '所属会话 ID',
+    user_id    VARCHAR(64) NOT NULL COMMENT '所属用户 ID（冗余，便于按用户检索）',
+    role       VARCHAR(16) NOT NULL COMMENT '角色：user / assistant',
+    content    TEXT        NOT NULL COMMENT '消息正文',
+    refs       TEXT        NULL COMMENT '回答引用的知识库片段（JSON 数组字符串）',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    PRIMARY KEY (id),
+    KEY idx_chat_message_session (session_id, created_at),
+    KEY idx_chat_message_user (user_id, created_at),
+    CONSTRAINT fk_chat_message_session FOREIGN KEY (session_id) REFERENCES chat_session (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='对话消息记录表';

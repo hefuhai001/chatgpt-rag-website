@@ -1,15 +1,13 @@
 package cn.pottercoding.service;
 
 import cn.pottercoding.model.DocumentMeta;
+import cn.pottercoding.utils.JdbcTimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
-import java.sql.Timestamp;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,7 +39,7 @@ public class DocumentRegistry {
             rs.getString("file_name"),
             rs.getInt("chunk_count"),
             rs.getLong("size_bytes"),
-            toIsoString(rs.getTimestamp("uploaded_at")));
+            JdbcTimeUtil.toIsoString(rs.getTimestamp("uploaded_at")));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -72,7 +70,7 @@ public class DocumentRegistry {
                 meta.fileName(),
                 meta.chunkCount(),
                 meta.sizeBytes(),
-                toTimestamp(meta.uploadedAt()));
+                JdbcTimeUtil.toTimestamp(meta.uploadedAt()));
     }
 
     public boolean remove(String id) {
@@ -91,17 +89,4 @@ public class DocumentRegistry {
         }
     }
 
-    private static Timestamp toTimestamp(String isoDateTime) {
-        return Timestamp.from(OffsetDateTime.parse(isoDateTime).toInstant());
-    }
-
-    private static String toIsoString(Timestamp timestamp) {
-        if (timestamp == null) {
-            return null;
-        }
-        return timestamp.toInstant()
-                .atZone(ZoneId.systemDefault())
-                .toOffsetDateTime()
-                .toString();
-    }
 }

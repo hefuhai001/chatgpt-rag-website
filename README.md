@@ -202,8 +202,15 @@ mvn spring-boot:run
 | `GET` | `/api/rag/documents` | 已入库文档列表 |
 | `DELETE` | `/api/rag/documents/{id}` | 删除指定文档及其全部分块 |
 | `DELETE` | `/api/rag/documents` | 清空知识库 |
-| `POST` | `/api/rag/chat` | RAG 问答 |
+| `POST` | `/api/rag/chat` | RAG 问答（可选传 `sessionId`，会把问答写入 `chat_message`） |
 | `GET` | `/api/rag/import` | 按**服务器本地路径**导入 PDF（兼容旧用法） |
+| `POST` | `/api/users/register` | 注册：`{"username","password","nickname"}` |
+| `POST` | `/api/users/login` | 登录：`{"username","password"}`，返回用户信息（演示级，不签发 token） |
+| `GET` | `/api/users/{id}` | 查询用户 |
+| `POST` | `/api/sessions` | 新建会话：`{"userId","title"}` |
+| `GET` | `/api/sessions?userId={id}` | 会话列表（按最后活跃时间倒序） |
+| `GET` | `/api/sessions/{id}/messages` | 会话内全部消息（时间正序） |
+| `DELETE` | `/api/sessions/{id}` | 删除会话（消息级联删除） |
 
 ### 示例
 
@@ -237,6 +244,24 @@ curl -X POST http://localhost:8080/api/rag/chat \
   -H "Content-Type: application/json" \
   -d '{"question":"产品的保修期是多久？"}'
 ```
+
+带会话记录的问答（先建用户和会话）：
+
+```bash
+curl -X POST http://localhost:8080/api/users/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"tester","password":"123456","nickname":"测试"}'
+
+curl -X POST http://localhost:8080/api/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"<上一步返回的 id>","title":"保修咨询"}'
+
+curl -X POST http://localhost:8080/api/rag/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question":"保修期多久？","sessionId":"<会话 id>","userId":"<用户 id>"}'
+```
+
+回答会连同命中的知识库片段（`refs` 字段，JSON 数组字符串）一起写入 `chat_message`。
 
 ---
 
@@ -289,6 +314,18 @@ Milvus 只能存向量，无法直接回答"有哪些文档"，因此单独在 M
 - 表结构定义在 `src/main/resources/db/schema.sql`，应用启动时由 `spring.sql.init` 自动执行（`CREATE TABLE IF NOT EXISTS`，可重复启动）。
 - 连接参数在 `application.yml` 的 `spring.datasource` 下，可用 `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` 覆盖；URL 里带 `createDatabaseIfNotExist=true`，**库不存在会自动创建**（默认库名 `rag`）。
 
+### 用户 / 会话 / 对话记录表
+
+| 表 | 主键 | 关键字段 | 说明 |
+| -- | ---- | -------- | ---- |
+| `sys_user` | `id` VARCHAR(64) | `username`（唯一）、`password`（BCrypt 哈希）、`nickname`、`enabled` | 用户表；对外不返回密码 |
+| `chat_session` | `id` VARCHAR(64) | `user_id`（FK→`sys_user`，级联删除）、`title`、`message_count`、`updated_at` | 会话表；标题取首个提问前 30 字 |
+| `chat_message` | `id` VARCHAR(64) | `session_id`（FK→`chat_session`，级联删除）、`user_id`、`role`、`content`、`refs` | 对话记录表；`role` 为 `user`/`assistant`，`refs` 存检索命中的片段 JSON |
+
+- 三张表都在同一个 `schema.sql` 里，跟随应用启动自动创建。
+- 密码使用 `spring-security-crypto` 的 BCrypt 加密（未引入完整 Spring Security，无 token 鉴权）。
+- 删除会话时，`chat_message` 由外键级联清理。
+
 
 ---
 
@@ -304,10 +341,19 @@ chatgpt-rag-website/
 ├── src/main/java/cn/pottercoding/
 │   ├── RagDemoApplication.java    # 启动类
 │   ├── config/WebConfig.java      # CORS 跨域配置
-│   ├── controller/RagController.java   # REST 接口
-│   ├── model/DocumentMeta.java         # 文档元数据 record
+│   ├── controller/
+│   │   ├── RagController.java          # 文档 + 问答接口
+│   │   ├── UserController.java         # 注册 / 登录
+│   │   └── ChatSessionController.java  # 会话与对话记录
+│   ├── model/                          # DocumentMeta / SysUser / ChatSession / ChatMessage 等 record
+│   ├── repository/
+│   │   ├── UserRepository.java         # sys_user
+│   │   ├── ChatSessionRepository.java  # chat_session
+│   │   └── ChatMessageRepository.java  # chat_message
 │   ├── service/
 │   │   ├── RagService.java             # RAG 核心业务逻辑
+│   │   ├── UserService.java            # 注册 / 登录（BCrypt）
+│   │   ├── ChatHistoryService.java     # 会话与消息读写
 │   │   └── DocumentRegistry.java       # 文档登记表（MySQL 持久化）
 │   └── utils/
 │       ├── MilvusUtil.java             # Milvus 集合管理 / 写入 / 检索 / 删除
