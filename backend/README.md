@@ -70,6 +70,8 @@ MYSQL_PASSWORD=your-password
 | `embedding.base-url` | `EMBEDDING_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `embedding.model` | `EMBEDDING_MODEL` | `text-embedding-v4` |
 | `embedding.dimensions` | `EMBEDDING_DIMENSIONS` | 与 `milvus.vector-dim` 一致（1024） |
+| `rag.chunk-size-tokens` | `RAG_CHUNK_SIZE_TOKENS` | `400`：每块 token 预算（中文约等于字数）；改后需重新上传文档 |
+| `rag.chunk-overlap-ratio` | `RAG_CHUNK_OVERLAP_RATIO` | `0.12`：相邻块重叠比例，建议 0.10~0.15 |
 | `milvus.search-top-k` | `MILVUS_SEARCH_TOP_K` | `5`：每次问答最多检索多少个片段 |
 | `milvus.search-score-threshold` | `MILVUS_SEARCH_SCORE_THRESHOLD` | `0.5`：COSINE 相似度下限，低于该值不算引用、也不进 Prompt；设 `0` 关闭过滤 |
 | `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `db_chatgpt_rag` 库，自动创建 |

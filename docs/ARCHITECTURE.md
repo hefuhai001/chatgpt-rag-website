@@ -96,7 +96,7 @@ POST /api/rag/documents (multipart, 字段名 file)
        ├─ 校验非空 + .pdf 后缀
        └─ RagService.importPdf
             ├─ PdfReaderUtil.readPdfToString      PDFBox 抽取文本层（无 OCR）
-            ├─ TextSplitterUtil.splitText         固定 512 字符、无重叠、trim
+            ├─ TextSplitterUtil.splitText         token 预算 400、句子级重叠 12%、段落/标题优先
             ├─ embeddingClient.embedAll            按 embedding.batch-size（默认 10）分批请求
             ├─ 同名文件：milvusUtil.deleteBySource + documentRegistry.remove
             ├─ milvusUtil.insertBatch              一次请求写入全部分块
@@ -172,7 +172,7 @@ POST /api/rag/documents (multipart, 字段名 file)
 - **知识库全局共享**：单个 Milvus 集合，所有用户看到同一份文档
 - **无 OCR**：扫描版 PDF 解析不出文本，上传会因“未解析出文本”失败
 - **无重排与混合检索**：纯向量召回，无 BM25 / rerank
-- **无分块重叠**：512 字符硬切，跨块的语义会被切断
+- **分块重叠有限**：相邻块只有 10%~15% 的句子级重叠，跨块的指代仍需结合原始文档核对
 - **无分页**：文档列表与会话列表一次性返回
 - **SSE 无续传**：断线后本次回答不重试，已生成部分保留在页面与历史中；
   前端提供「停止」按钮，通过 `AbortController` 主动中断本次生成
