@@ -1,5 +1,8 @@
 package cn.pottercoding.controller;
 
+import cn.pottercoding.auth.AuthInterceptor;
+import cn.pottercoding.auth.CurrentUserIdArgumentResolver;
+import cn.pottercoding.auth.TokenStore;
 import cn.pottercoding.model.UserProfile;
 import cn.pottercoding.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -20,15 +24,19 @@ class UserControllerTest {
 
     private final UserService userService = mock(UserService.class);
 
+    private final TokenStore tokenStore = new TokenStore(720);
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService, tokenStore))
+                .setCustomArgumentResolvers(new CurrentUserIdArgumentResolver())
+                .build();
     }
 
     @Test
-    void register_returnsProfile() throws Exception {
+    void register_returnsTokenAndProfile() throws Exception {
         when(userService.register("alice", "123456", "爱丽丝"))
                 .thenReturn(profile("u-1", "alice", "爱丽丝"));
 
@@ -39,10 +47,11 @@ class UserControllerTest {
                                 {"username":"alice","password":"123456","nickname":"爱丽丝"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value("u-1"))
-                .andExpect(jsonPath("$.username").value("alice"))
-                .andExpect(jsonPath("$.nickname").value("爱丽丝"))
-                .andExpect(jsonPath("$.password").doesNotExist());
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.user.id").value("u-1"))
+                .andExpect(jsonPath("$.user.username").value("alice"))
+                .andExpect(jsonPath("$.user.nickname").value("爱丽丝"))
+                .andExpect(jsonPath("$.user.password").doesNotExist());
     }
 
     @Test
@@ -61,17 +70,23 @@ class UserControllerTest {
     }
 
     @Test
-    void login_returnsProfile() throws Exception {
+    void login_returnsUsableToken() throws Exception {
         when(userService.login("alice", "123456")).thenReturn(profile("u-1", "alice", "爱丽丝"));
 
-        mockMvc.perform(post("/api/users/login")
+        String body = mockMvc.perform(post("/api/users/login")
                         .accept(MediaType.APPLICATION_JSON)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"username":"alice","password":"123456"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("alice"));
+                .andExpect(jsonPath("$.user.username").value("alice"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String token = body.replaceAll(".*\"token\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+        assertThat(tokenStore.resolve(token)).contains("u-1");
     }
 
     @Test
@@ -90,13 +105,27 @@ class UserControllerTest {
     }
 
     @Test
-    void get_returnsBadRequestWhenMissing() throws Exception {
-        when(userService.get("missing"))
-                .thenThrow(new IllegalArgumentException("用户不存在：missing"));
+    void me_returnsCurrentUserFromToken() throws Exception {
+        when(userService.get("u-1")).thenReturn(profile("u-1", "alice", "爱丽丝"));
 
-        mockMvc.perform(get("/api/users/missing").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("用户不存在：missing"));
+        mockMvc.perform(get("/api/users/me")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, "u-1")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("u-1"));
+    }
+
+    @Test
+    void logout_revokesToken() throws Exception {
+        String token = tokenStore.issue("u-1");
+
+        mockMvc.perform(post("/api/users/logout")
+                        .header("Authorization", "Bearer " + token)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("已退出登录"));
+
+        assertThat(tokenStore.resolve(token)).isEmpty();
     }
 
     private static UserProfile profile(String id, String username, String nickname) {

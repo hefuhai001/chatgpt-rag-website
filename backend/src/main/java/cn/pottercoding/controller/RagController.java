@@ -1,5 +1,6 @@
 package cn.pottercoding.controller;
 
+import cn.pottercoding.auth.CurrentUserId;
 import cn.pottercoding.model.DocumentMeta;
 import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.service.RagService;
@@ -118,20 +119,20 @@ public class RagController {
 
     /**
      * RAG 问答接口（SSE 流式）。
-     * 请求体：{"question": "...", "sessionId": "可选", "userId": "可选"}
+     * 请求体：{"question": "...", "sessionId": "可选"}；用户身份取自登录令牌，不再由请求体指定。
      * 响应为 text/event-stream，事件序列：
      * start -> delta（多次，data 为 {"content":"增量文本"}）-> done（data 为 {"refsCount":n,"refs":[...]}）
      * 出错时发送 error 事件（data 为 {"message":"..."}）后结束。
      */
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter chatStream(@RequestBody(required = false) Map<String, Object> body) {
+    public SseEmitter chatStream(@CurrentUserId String userId,
+                                 @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> map = body == null ? Map.of() : body;
         Object question = map.get("question");
         if (question == null || question.toString().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "question 不能为空");
         }
         String sessionId = asText(map.get("sessionId"));
-        String userId = asText(map.get("userId"));
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         sseExecutor.execute(() -> {
@@ -159,7 +160,7 @@ public class RagController {
      * RAG 问答接口（非流式，兼容旧调用方），返回纯文本答案。
      */
     @PostMapping("/chat")
-    public ResponseEntity<?> chat(@RequestBody Map<String, Object> map) {
+    public ResponseEntity<?> chat(@CurrentUserId String userId, @RequestBody Map<String, Object> map) {
         Object question = map.get("question");
         if (question == null || question.toString().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("message", "question 不能为空"));
@@ -168,7 +169,7 @@ public class RagController {
             return ResponseEntity.ok(ragService.chat(
                     question.toString(),
                     asText(map.get("sessionId")),
-                    asText(map.get("userId"))).answer());
+                    userId).answer());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         } catch (Exception e) {

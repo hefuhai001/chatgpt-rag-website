@@ -67,20 +67,29 @@ public class ChatHistoryService {
     }
 
     @Transactional
-    public void deleteSession(String sessionId) {
-        if (!sessionRepository.existsById(sessionId)) {
-            throw new IllegalArgumentException("会话不存在：" + sessionId);
-        }
+    public void deleteSession(String sessionId, String userId) {
+        requireOwnedSession(sessionId, userId);
         // chat_message 由外键 ON DELETE CASCADE 一并清理
         sessionRepository.deleteById(sessionId);
     }
 
     @Transactional(readOnly = true)
-    public List<ChatMessage> listMessages(String sessionId) {
-        requireSession(sessionId);
+    public List<ChatMessage> listMessages(String sessionId, String userId) {
+        requireOwnedSession(sessionId, userId);
         return messageRepository.findBySessionIdOrderByCreatedAtAscIdAsc(sessionId).stream()
                 .map(ChatMessageEntity::toModel)
                 .toList();
+    }
+
+    /**
+     * 会话必须存在且属于该用户，否则抛 IllegalArgumentException
+     */
+    private ChatSession requireOwnedSession(String sessionId, String userId) {
+        ChatSession session = requireSession(sessionId);
+        if (userId == null || !userId.equals(session.userId())) {
+            throw new IllegalArgumentException("无权访问该会话");
+        }
+        return session;
     }
 
     /**

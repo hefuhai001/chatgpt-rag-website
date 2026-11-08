@@ -118,9 +118,19 @@ class ChatHistoryServiceTest {
     void listMessages_rejectsUnknownSession() {
         when(sessionRepository.findById("missing")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> chatHistoryService.listMessages("missing"))
+        assertThatThrownBy(() -> chatHistoryService.listMessages("missing", "u-1"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("会话不存在");
+    }
+
+    @Test
+    void listMessages_rejectsOtherUsersSession() {
+        when(sessionRepository.findById("s-1")).thenReturn(Optional.of(session(1)));
+
+        assertThatThrownBy(() -> chatHistoryService.listMessages("s-1", "u-2"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("无权访问该会话");
+        verify(messageRepository, never()).findBySessionIdOrderByCreatedAtAscIdAsc(anyString());
     }
 
     @Test
@@ -136,7 +146,7 @@ class ChatHistoryServiceTest {
         when(messageRepository.findBySessionIdOrderByCreatedAtAscIdAsc("s-1"))
                 .thenReturn(List.of(entity));
 
-        List<ChatMessage> messages = chatHistoryService.listMessages("s-1");
+        List<ChatMessage> messages = chatHistoryService.listMessages("s-1", "u-1");
 
         assertThat(messages).singleElement().satisfies(m -> {
             assertThat(m.id()).isEqualTo("m-1");
@@ -157,19 +167,29 @@ class ChatHistoryServiceTest {
 
     @Test
     void deleteSession_rejectsUnknownSession() {
-        when(sessionRepository.existsById("missing")).thenReturn(false);
+        when(sessionRepository.findById("missing")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> chatHistoryService.deleteSession("missing"))
+        assertThatThrownBy(() -> chatHistoryService.deleteSession("missing", "u-1"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("会话不存在");
         verify(sessionRepository, never()).deleteById(anyString());
     }
 
     @Test
-    void deleteSession_deletesExistingSession() {
-        when(sessionRepository.existsById("s-1")).thenReturn(true);
+    void deleteSession_rejectsOtherUsersSession() {
+        when(sessionRepository.findById("s-1")).thenReturn(Optional.of(session(0)));
 
-        chatHistoryService.deleteSession("s-1");
+        assertThatThrownBy(() -> chatHistoryService.deleteSession("s-1", "u-2"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("无权访问该会话");
+        verify(sessionRepository, never()).deleteById(anyString());
+    }
+
+    @Test
+    void deleteSession_deletesOwnSession() {
+        when(sessionRepository.findById("s-1")).thenReturn(Optional.of(session(0)));
+
+        chatHistoryService.deleteSession("s-1", "u-1");
 
         verify(sessionRepository).deleteById("s-1");
     }

@@ -1,5 +1,7 @@
 package cn.pottercoding.controller;
 
+import cn.pottercoding.auth.AuthInterceptor;
+import cn.pottercoding.auth.CurrentUserIdArgumentResolver;
 import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.model.RagRef;
 import cn.pottercoding.service.RagService;
@@ -18,7 +20,9 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,7 +43,9 @@ class RagControllerTest {
         executor.setCorePoolSize(2);
         executor.setMaxPoolSize(2);
         executor.initialize();
-        mockMvc = MockMvcBuilders.standaloneSetup(new RagController(ragService, executor)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new RagController(ragService, executor))
+                .setCustomArgumentResolvers(new CurrentUserIdArgumentResolver())
+                .build();
     }
 
     @Test
@@ -53,7 +59,7 @@ class RagControllerTest {
         });
 
         String body = performStream("""
-                {"question":"你好","sessionId":"s-1","userId":"u-1"}
+                {"question":"你好","sessionId":"s-1"}
                 """);
 
         assertThat(body)
@@ -65,6 +71,9 @@ class RagControllerTest {
                 .contains("\"refsCount\":1")
                 .contains("\"source\":\"保修政策.pdf\"")
                 .contains("\"score\":0.91");
+
+        // 用户身份来自令牌，不能被请求体伪造
+        verify(ragService).chatStream(eq("你好"), eq("s-1"), eq("u-1"), any());
     }
 
     @Test
@@ -82,6 +91,7 @@ class RagControllerTest {
     @Test
     void chatStream_rejectsBlankQuestion() throws Exception {
         mockMvc.perform(post("/api/rag/chat/stream")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, "u-1")
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"  \"}"))
@@ -90,6 +100,7 @@ class RagControllerTest {
 
     private String performStream(String json) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/rag/chat/stream")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, "u-1")
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
