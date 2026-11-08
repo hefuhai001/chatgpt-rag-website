@@ -111,20 +111,23 @@ docker compose -f docker-compose.build.yml run --rm backend-build   # → backen
 
 ## API
 
+除登录、注册外，所有 `/api/**` 接口都需要携带 `Authorization: Bearer <token>`，缺失或过期返回 401。
+
 | 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
-| `POST` | `/api/users/register` | 注册：`{"username","password","nickname"}` |
-| `POST` | `/api/users/login` | 登录：`{"username","password"}`（返回用户信息，不签发 token） |
-| `GET` | `/api/users/{id}` | 查询用户 |
-| `POST` | `/api/sessions` | 新建会话：`{"userId","title"}` |
-| `GET` | `/api/sessions?userId={id}` | 会话列表（按最后活跃时间倒序） |
-| `GET` | `/api/sessions/{id}/messages` | 会话内消息（时间正序） |
-| `DELETE` | `/api/sessions/{id}` | 删除会话（消息级联删除） |
+| `POST` | `/api/users/register` | 注册：`{"username","password","nickname"}`，返回 `{"token","user"}` |
+| `POST` | `/api/users/login` | 登录：`{"username","password"}`，返回 `{"token","user"}` |
+| `POST` | `/api/users/logout` | 退出登录，当前令牌立即失效 |
+| `GET` | `/api/users/me` | 当前登录用户信息（身份取自令牌） |
+| `POST` | `/api/sessions` | 新建会话：`{"title"}`（归属取自令牌） |
+| `GET` | `/api/sessions` | 当前登录用户的会话列表（按最后活跃时间倒序） |
+| `GET` | `/api/sessions/{id}/messages` | 会话内消息（时间正序），仅限本人会话 |
+| `DELETE` | `/api/sessions/{id}` | 删除会话（消息级联删除），仅限本人会话 |
 | `POST` | `/api/rag/documents` | 上传 PDF（`multipart/form-data`，字段名 `file`） |
 | `GET` | `/api/rag/documents` | 已入库文档列表 |
 | `DELETE` | `/api/rag/documents/{id}` | 删除文档及其全部分块 |
 | `DELETE` | `/api/rag/documents` | 清空知识库 |
-| `POST` | `/api/rag/chat/stream` | **流式问答（SSE，前端在用）**：`{"question","sessionId?","userId?"}` |
+| `POST` | `/api/rag/chat/stream` | **流式问答（SSE，前端在用）**：`{"question","sessionId?"}` |
 | `POST` | `/api/rag/chat` | 非流式问答（兼容旧调用方），返回**纯文本**答案 |
 | `GET` | `/api/rag/import` | 按服务器本地路径导入 PDF（兼容旧用法） |
 
@@ -146,27 +149,33 @@ docker compose -f docker-compose.build.yml run --rm backend-build   # → backen
 每个 chunk 通过 `SseEmitter` 立刻下发 → 全部结束后才把完整回答与 `refs` 写入 `chat_message`。
 生成中途失败（含客户端断开）时，已生成的部分会以「回答中断」标记落库，避免历史里只剩提问。
 
+示例（先登录拿令牌，后续请求都带上 `Authorization`）：
+
 ```bash
+# 1. 登录（注册接口 /register 返回同样的结构），从响应里复制 token
+curl -X POST http://localhost:8080/api/users/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"tester","password":"123456"}'
+# => {"token":"<token>","user":{...}}
+
+# 2. 新建会话（归属由令牌决定，请求体不再需要 userId）
+curl -X POST http://localhost:8080/api/sessions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"title":"保修咨询"}'
+
+# 3. 流式问答
 curl -N -X POST http://localhost:8080/api/rag/chat/stream \
   -H "Content-Type: application/json" \
   -H "Accept: text/event-stream" \
-  -d '{"question":"保修期多久？","sessionId":"<sessionId>","userId":"<userId>"}'
-```
+  -H "Authorization: Bearer <token>" \
+  -d '{"question":"保修期多久？","sessionId":"<sessionId>"}'
 
-示例：
-
-```bash
-curl -X POST http://localhost:8080/api/users/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"tester","password":"123456"}'
-
-curl -X POST http://localhost:8080/api/sessions \
-  -H "Content-Type: application/json" \
-  -d '{"userId":"<userId>","title":"保修咨询"}'
-
+# 4. 非流式问答
 curl -X POST http://localhost:8080/api/rag/chat \
   -H "Content-Type: application/json" \
-  -d '{"question":"保修期多久？","sessionId":"<sessionId>","userId":"<userId>"}'
+  -H "Authorization: Bearer <token>" \
+  -d '{"question":"保修期多久？","sessionId":"<sessionId>"}'
 ```
 
 ## 数据模型

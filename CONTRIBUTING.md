@@ -144,4 +144,7 @@ chore(compose): 增加服务器构建用 compose 文件
 - **不要删除 MinIO 的 `a-bucket`**，那是 Milvus 的持久化数据，删了等于清库
 - 不要显式锁定旧版 Jackson（`jackson-*` 2.17 及以下），会与 Spring Boot 3.4 冲突并抛 `NoSuchMethodError`
 - 修改 `milvus.vector-dim` 或相似度度量属于破坏性变更，必须清空并重建集合
-- 当前鉴权是演示级实现（不签发 token、CORS 为 `*`），不要把它当成生产可用的安全方案对外承诺
+- 鉴权是单机内存令牌实现（`auth/TokenStore`）：令牌不支持多实例共享、重启即失效，
+  生产需换成 JWT 或 Redis；CORS 白名单由 `app.cors.allowed-origins` 控制，禁止填 `*`
+- 新增 `/api/**` 接口默认受 `AuthInterceptor` 保护，用户身份用 `@CurrentUserId` 获取，
+  不要再从请求体读 `userId`

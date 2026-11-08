@@ -123,7 +123,7 @@ postEventStream(path, body, (event) => { ... })
 await streamChat(question, {
   onDelta: (text) => { /* 追加到气泡 */ },
   onDone: ({ refs }) => { /* refs: {source, score, text}[] */ },
-}, { sessionId, userId })
+}, { sessionId })  // 用户身份由 Authorization 头决定，不再传 userId
 ```
 
 后端事件流为 `start → delta(多次) → done`，异常时以 `error` 结尾并携带 `message`。
@@ -228,15 +228,16 @@ pnpm format       # oxfmt 格式化 src/
 
 ## 登录态与数据流
 
-- **登录**：`stores/auth.ts` 调 `POST /api/users/login`，成功后把 `UserProfile` 存入 `localStorage.rag.user`；
-  刷新页面自动恢复。后端是演示级实现，**不签发 token**，接口本身不做鉴权。
+- **登录**：`stores/auth.ts` 调 `POST /api/users/login`，成功后把令牌存入 `localStorage.rag.token`、
+  用户信息存入 `localStorage.rag.user`；`api/http.ts` 为所有请求自动注入 `Authorization: Bearer <token>`。
+  令牌失效时后端返回 401，前端会清除本地令牌并在下次进入页面时回到登录页。
 - **会话**：`stores/chat.ts` 在首条提问时调 `POST /api/sessions` 建会话，随后
-  `POST /api/rag/chat/stream`（SSE）带上 `sessionId` / `userId`，后端在生成结束后把提问与完整回答写入 `chat_message`。
+  `POST /api/rag/chat/stream`（SSE）带上 `sessionId`，用户身份由令牌决定；后端在生成结束后把提问与完整回答写入 `chat_message`。
 - **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示可展开的「参考 N 个知识片段」；
-  删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。
+  删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。后端会校验会话归属，访问他人会话返回 400。
 - **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/docs`，已登录访问 `/login` 会跳回 `/chat`。
 
-> 会话与消息都按 `userId` 归属，切换浏览器或清除 `localStorage` 后需要重新登录。
+> 会话与消息按登录用户归属，切换浏览器或清除 `localStorage` 后需要重新登录。
 
 ## 相关文档
 

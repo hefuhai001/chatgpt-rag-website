@@ -76,12 +76,15 @@ backend（Spring Boot :8080）
 | `source` | VarChar(512) | 来源文件名，按文档删除时作为过滤条件 |
 | `vector` | FloatVector(1024) | `AUTOINDEX` + `COSINE` |
 
-启动时 `MilvusUtil.ensureCollection()` 校验 `source` 字段，缺失则**删表重建**（数据清空）。
+启动时 `MilvusUtil.ensureCollection()` 校验 `source` 字段，缺失时**直接启动失败**并提示手动处理，
+不会自动删表（删表会清空知识库，属于不可恢复操作）。
 它只校验字段名、**不校验维度**——修改 `milvus.vector-dim` 后必须手动删除集合重建。
 
 ### 浏览器
 
-`localStorage.rag.user` 存 `UserProfile`，刷新后由 `auth` store 恢复。后端不签发 token。
+`localStorage.rag.token` 存登录令牌、`localStorage.rag.user` 存 `UserProfile`，
+`api/http.ts` 统一注入 `Authorization: Bearer <token>`；后端令牌存内存（`auth.token-ttl-minutes`，默认 12 小时），
+服务重启后失效，此时 `/users/me` 返回 401，`App.vue` 会跳回登录页。
 
 ## 4. 关键流程
 
@@ -94,12 +97,14 @@ POST /api/rag/documents (multipart, 字段名 file)
        └─ RagService.importPdf
             ├─ PdfReaderUtil.readPdfToString      PDFBox 抽取文本层（无 OCR）
             ├─ TextSplitterUtil.splitText         固定 512 字符、无重叠、trim
+            ├─ embeddingClient.embedAll            按 embedding.batch-size（默认 10）分批请求
             ├─ 同名文件：milvusUtil.deleteBySource + documentRegistry.remove
-            ├─ 逐块 embeddingClient.embed + milvusUtil.insertData（每块一次请求）
+            ├─ milvusUtil.insertBatch              一次请求写入全部分块
             └─ documentRegistry.add(meta)         写 rag_document
 ```
 
 上传是同步阻塞的：文件越大、分块越多，接口耗时越长，没有后台任务队列。
+向量化在删除旧数据之前完成，失败时旧版本仍然可用。
 
 ### 4.2 流式问答（SSE）
 
@@ -161,7 +166,9 @@ POST /api/rag/documents (multipart, 字段名 file)
 
 ## 6. 已知边界
 
-- **无鉴权**：登录只返回用户信息，接口靠传入的 `userId` 判断归属，任何人可伪造；CORS 为 `*`
+- **令牌鉴权是单机内存实现**：登录/注册签发随机令牌（`TokenStore`），`AuthInterceptor` 校验
+  `Authorization: Bearer` 并把用户 ID 注入业务接口，会话读写都按归属校验；令牌存内存、不支持多实例共享，
+  生产应换成 JWT 或 Redis。CORS 已改为配置化白名单（`app.cors.allowed-origins`），不再使用 `*`
 - **知识库全局共享**：单个 Milvus 集合，所有用户看到同一份文档
 - **无 OCR**：扫描版 PDF 解析不出文本，上传会因“未解析出文本”失败
 - **无重排与混合检索**：纯向量召回，无 BM25 / rerank

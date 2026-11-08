@@ -47,10 +47,12 @@ COSINE 取值越大越相似，`MilvusUtil` 里比较的是 Milvus 返回的 `di
 2. 用 SSE 接口直接看命中片段，不依赖界面：
 
 ```bash
+# 先登录拿 token：POST /api/users/login {"username","password"} -> {"token":"..."}
 curl -N -X POST http://localhost:8080/api/rag/chat/stream \
   -H "Content-Type: application/json" \
   -H "Accept: text/event-stream" \
-  -d '{"question":"保修期多久？","sessionId":"<sessionId>","userId":"<userId>"}'
+  -H "Authorization: Bearer <token>" \
+  -d '{"question":"保修期多久？","sessionId":"<sessionId>"}'
 ```
 
 3. 记录每个问题的 `refs`（`source` 与 `score`），填表：
