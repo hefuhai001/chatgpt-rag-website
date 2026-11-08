@@ -25,7 +25,7 @@
 
 | 变量 | 必填 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
-| `MYSQL_URL` | 否 | `jdbc:mysql://localhost:3306/rag?...` | 库不存在会自动创建；`.env.example` 用的是 `db_chatgpt_rag` |
+| `MYSQL_URL` | 否 | `jdbc:mysql://localhost:3306/db_chatgpt_rag?...` | 库不存在会自动创建（`createDatabaseIfNotExist=true`） |
 | `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 否 | `root` / 空 | 生产务必改成专用账号 |
 | `DEEPSEEK_API_KEY` | **是** | 无 | 缺失时启动报错 |
 | `DEEPSEEK_BASE_URL` | 否 | `https://api.deepseek.com/v1` | OpenAI 兼容地址 |

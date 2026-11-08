@@ -56,7 +56,7 @@ EMBEDDING_MODEL=text-embedding-v4
 EMBEDDING_DIMENSIONS=1024
 
 # MySQL
-MYSQL_URL=jdbc:mysql://localhost:3306/rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+MYSQL_URL=jdbc:mysql://localhost:3306/db_chatgpt_rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
 MYSQL_USERNAME=root
 MYSQL_PASSWORD=your-password
 ```
@@ -72,7 +72,7 @@ MYSQL_PASSWORD=your-password
 | `embedding.dimensions` | `EMBEDDING_DIMENSIONS` | 与 `milvus.vector-dim` 一致（1024） |
 | `milvus.search-top-k` | `MILVUS_SEARCH_TOP_K` | `5`：每次问答最多检索多少个片段 |
 | `milvus.search-score-threshold` | `MILVUS_SEARCH_SCORE_THRESHOLD` | `0.5`：COSINE 相似度下限，低于该值不算引用、也不进 Prompt；设 `0` 关闭过滤 |
-| `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `rag` 库，自动创建 |
+| `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `db_chatgpt_rag` 库，自动创建 |
 
 > `.env` 通过 `spring.config.import: optional:file:.env[.properties]` 导入，路径相对于**启动目录**，
 > 因此请在 `backend/` 下执行 Maven 命令。
