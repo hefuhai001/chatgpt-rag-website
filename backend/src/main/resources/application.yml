@@ -15,10 +15,12 @@ spring:
 
   # 文档登记表使用的 MySQL（本地）
   # createDatabaseIfNotExist=true：库不存在时自动创建，无需手动执行 CREATE DATABASE
+  # 密码不设默认值：必须通过 backend/.env 或环境变量 MYSQL_PASSWORD 提供，
+  # 未配置时连接失败并直接启动报错，避免把真实口令写进受版本管理的配置文件。
   datasource:
     url: "${MYSQL_URL:jdbc:mysql://localhost:3306/rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}"
     username: ${MYSQL_USERNAME:root}
-    password: "${MYSQL_PASSWORD:root@XH2001!}"
+    password: "${MYSQL_PASSWORD:}"
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   # 启动时执行 src/main/resources/db/schema.sql（CREATE TABLE IF NOT EXISTS，可重复执行）
@@ -39,10 +41,22 @@ spring:
           time_zone: Asia/Shanghai
     show-sql: false
 
+# 跨域白名单（逗号分隔）。生产环境请改成实际前端域名，禁止使用 *。
+# 仅在使用独立域名直连后端时才需要；Vite dev 代理与 Nginx 反代走同源，不依赖此项。
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8081}
+
+# 登录令牌
+auth:
+  # 令牌有效期（分钟），默认 12 小时；令牌存内存，服务重启后全部失效
+  token-ttl-minutes: ${AUTH_TOKEN_TTL_MINUTES:720}
+
 # Milvus 配置
 milvus:
   # 容器部署时用 MILVUS_URI / MILVUS_TOKEN 覆盖（如 http://host.docker.internal:19530）
   uri: ${MILVUS_URI:http://localhost:19530}
+  # root:Milvus 是 Milvus 单机版的出厂默认凭据，仅便于本地开发；生产必须通过 .env 覆盖
   token: ${MILVUS_TOKEN:root:Milvus}
   collection-name: pdf_rag_collection
   vector-dim: 1024  # Embedding向量维度
@@ -66,3 +80,5 @@ embedding:
   base-url: ${EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
   model: ${EMBEDDING_MODEL:text-embedding-v4}
   dimensions: ${EMBEDDING_DIMENSIONS:${milvus.vector-dim}}                            # 默认与 milvus.vector-dim 一致
+  # 单次请求最多提交多少条文本：百炼 text-embedding-v4 上限为 10，其它模型可按需调大
+  batch-size: ${EMBEDDING_BATCH_SIZE:10}
