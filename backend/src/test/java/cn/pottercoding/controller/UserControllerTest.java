@@ -32,6 +32,7 @@ class UserControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService, tokenStore))
                 .setCustomArgumentResolvers(new CurrentUserIdArgumentResolver())
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 

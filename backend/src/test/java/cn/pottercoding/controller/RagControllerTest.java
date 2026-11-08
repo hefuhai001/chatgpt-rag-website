@@ -45,6 +45,7 @@ class RagControllerTest {
         executor.initialize();
         mockMvc = MockMvcBuilders.standaloneSetup(new RagController(ragService, executor))
                 .setCustomArgumentResolvers(new CurrentUserIdArgumentResolver())
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 

@@ -29,6 +29,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+/**
+ * 文档管理与问答接口。
+ * 校验失败直接抛异常，由 GlobalExceptionHandler 统一转成 {"message": "..."}（SSE 流内异常除外）。
+ */
 @RestController
 @RequestMapping("/api/rag")
 public class RagController {
@@ -52,34 +56,26 @@ public class RagController {
      * 兼容原有接口：按服务器本地路径导入 PDF
      */
     @GetMapping("/import")
-    public String importDocument(@RequestParam("path") String pdfPath) {
-        try {
-            DocumentMeta meta = ragService.importPdfByPath(pdfPath);
-            return "PDF初始化完成：" + meta.fileName() + "，共 " + meta.chunkCount() + " 个分块已存入Milvus！";
-        } catch (Exception e) {
-            return "初始化失败：" + e.getMessage();
-        }
+    public String importDocument(@RequestParam("path") String pdfPath) throws Exception {
+        DocumentMeta meta = ragService.importPdfByPath(pdfPath);
+        return "PDF初始化完成：" + meta.fileName() + "，共 " + meta.chunkCount() + " 个分块已存入Milvus！";
     }
 
     /**
      * 浏览器上传 PDF 文档
      */
     @PostMapping("/documents")
-    public ResponseEntity<?> uploadDocument(@RequestParam("file") MultipartFile file) {
+    public DocumentMeta uploadDocument(@RequestParam("file") MultipartFile file) throws Exception {
         if (file == null || file.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "请选择要上传的文件"));
+            throw new IllegalArgumentException("请选择要上传的文件");
         }
-
-        String fileName = StringUtils.cleanPath(Objects.requireNonNull(file.getOriginalFilename(), "文件名不能为空"));
+        String fileName = StringUtils.cleanPath(
+                Objects.requireNonNull(file.getOriginalFilename(), "文件名不能为空"));
         if (!fileName.toLowerCase().endsWith(".pdf")) {
-            return ResponseEntity.badRequest().body(Map.of("message", "仅支持 PDF 文件"));
+            throw new IllegalArgumentException("仅支持 PDF 文件");
         }
-
         try (InputStream in = file.getInputStream()) {
-            return ResponseEntity.ok(ragService.importPdf(in, fileName, file.getSize()));
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError()
-                    .body(Map.of("message", "导入失败：" + e.getMessage()));
+            return ragService.importPdf(in, fileName, file.getSize());
         }
     }
 
@@ -95,26 +91,18 @@ public class RagController {
      * 删除单个文档
      */
     @DeleteMapping("/documents/{id}")
-    public ResponseEntity<?> deleteDocument(@PathVariable String id) {
-        try {
-            ragService.deleteDocument(id);
-            return ResponseEntity.ok(Map.of("message", "已删除"));
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<Map<String, String>> deleteDocument(@PathVariable String id) {
+        ragService.deleteDocument(id);
+        return ResponseEntity.ok(Map.of("message", "已删除"));
     }
 
     /**
      * 清空知识库
      */
     @DeleteMapping("/documents")
-    public ResponseEntity<?> clearDocuments() {
-        try {
-            ragService.clearDocuments();
-            return ResponseEntity.ok(Map.of("message", "知识库已清空"));
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<Map<String, String>> clearDocuments() {
+        ragService.clearDocuments();
+        return ResponseEntity.ok(Map.of("message", "知识库已清空"));
     }
 
     /**
@@ -160,21 +148,12 @@ public class RagController {
      * RAG 问答接口（非流式，兼容旧调用方），返回纯文本答案。
      */
     @PostMapping("/chat")
-    public ResponseEntity<?> chat(@CurrentUserId String userId, @RequestBody Map<String, Object> map) {
+    public String chat(@CurrentUserId String userId, @RequestBody Map<String, Object> map) throws Exception {
         Object question = map.get("question");
         if (question == null || question.toString().isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "question 不能为空"));
+            throw new IllegalArgumentException("question 不能为空");
         }
-        try {
-            return ResponseEntity.ok(ragService.chat(
-                    question.toString(),
-                    asText(map.get("sessionId")),
-                    userId).answer());
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("message", messageOf(e)));
-        }
+        return ragService.chat(question.toString(), asText(map.get("sessionId")), userId).answer();
     }
 
     private static void send(SseEmitter emitter, String name, Object data) {

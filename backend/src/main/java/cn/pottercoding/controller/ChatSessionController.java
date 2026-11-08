@@ -19,7 +19,8 @@ import java.util.Map;
 
 /**
  * 会话与对话记录接口。
- * 用户身份来自登录令牌，不再从请求参数里读取，且每个操作都会校验会话归属。
+ * 用户身份来自登录令牌，不再从请求参数里读取，且每个操作都会校验会话归属；
+ * 校验失败统一由 GlobalExceptionHandler 转成 400。
  */
 @RestController
 @RequestMapping("/api/sessions")
@@ -32,50 +33,33 @@ public class ChatSessionController {
      * 当前登录用户的会话列表（按最后活跃时间倒序）
      */
     @GetMapping
-    public ResponseEntity<?> list(@CurrentUserId String userId) {
-        try {
-            List<ChatSession> sessions = chatHistoryService.listSessions(userId);
-            return ResponseEntity.ok(sessions);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public List<ChatSession> list(@CurrentUserId String userId) {
+        return chatHistoryService.listSessions(userId);
     }
 
     /**
      * 新建会话：{"title": "可选"}
      */
     @PostMapping
-    public ResponseEntity<?> create(@CurrentUserId String userId,
-                                    @RequestBody(required = false) Map<String, Object> body) {
+    public ChatSession create(@CurrentUserId String userId,
+                              @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> map = body == null ? Map.of() : body;
-        try {
-            return ResponseEntity.ok(chatHistoryService.createSession(userId, asText(map.get("title"))));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        return chatHistoryService.createSession(userId, asText(map.get("title")));
     }
 
     /**
      * 会话内的全部消息（时间正序），只允许访问自己的会话
      */
     @GetMapping("/{id}/messages")
-    public ResponseEntity<?> messages(@CurrentUserId String userId, @PathVariable String id) {
-        try {
-            List<ChatMessage> messages = chatHistoryService.listMessages(id, userId);
-            return ResponseEntity.ok(messages);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public List<ChatMessage> messages(@CurrentUserId String userId, @PathVariable String id) {
+        return chatHistoryService.listMessages(id, userId);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> delete(@CurrentUserId String userId, @PathVariable String id) {
-        try {
-            chatHistoryService.deleteSession(id, userId);
-            return ResponseEntity.ok(Map.of("message", "已删除"));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<Map<String, String>> delete(@CurrentUserId String userId,
+                                                      @PathVariable String id) {
+        chatHistoryService.deleteSession(id, userId);
+        return ResponseEntity.ok(Map.of("message", "已删除"));
     }
 
     private static String asText(Object value) {

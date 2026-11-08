@@ -34,6 +34,7 @@ class ChatSessionControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new ChatSessionController(chatHistoryService))
                 .setCustomArgumentResolvers(new CurrentUserIdArgumentResolver())
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
