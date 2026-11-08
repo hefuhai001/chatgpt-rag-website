@@ -62,14 +62,17 @@ public class RagService {
             throw new IllegalArgumentException("未能从 PDF 中解析出文本内容");
         }
 
+        // 先完成向量化（最容易失败的一步），再动旧数据：中途失败时旧版本仍然可用
+        List<List<Float>> vectors = embeddingClient.embedAll(chunks);
+
+        // 同名文件重复上传：先清理旧分块，避免知识库里出现两份内容
         documentRegistry.findByFileName(fileName).ifPresent(old -> {
             milvusUtil.deleteBySource(fileName);
             documentRegistry.remove(old.id());
         });
 
-        for (String chunk : chunks) {
-            milvusUtil.insertData(chunk, embeddingClient.embed(chunk), fileName);
-        }
+        // 一次请求写入全部分块，避免"每个分块一次网络往返"
+        milvusUtil.insertBatch(chunks, vectors, fileName);
 
         DocumentMeta meta = new DocumentMeta(
                 UUID.randomUUID().toString(),

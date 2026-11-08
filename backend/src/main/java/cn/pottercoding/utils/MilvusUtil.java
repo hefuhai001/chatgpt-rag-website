@@ -8,7 +8,6 @@ import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.AddFieldReq;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
 import io.milvus.v2.service.collection.request.DescribeCollectionReq;
-import io.milvus.v2.service.collection.request.DropCollectionReq;
 import io.milvus.v2.service.collection.request.GetLoadStateReq;
 import io.milvus.v2.service.collection.request.HasCollectionReq;
 import io.milvus.v2.service.collection.request.LoadCollectionReq;
@@ -66,22 +65,32 @@ public class MilvusUtil {
      */
     @PostConstruct
     public void init() {
-        // 1. Connect to Milvus server
         ConnectConfig connectConfig = ConnectConfig.builder()
                 .uri(uri)
                 .token(token)
                 .build();
 
-        milvusClient = new MilvusClientV2(connectConfig);
-
-        ensureCollection();
+        try {
+            milvusClient = new MilvusClientV2(connectConfig);
+            ensureCollection();
+        } catch (IllegalStateException e) {
+            // schema 不兼容等需要人工介入的情况：原样抛出，保留可执行的提示
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("无法连接 Milvus（uri=" + uri
+                    + "）。请先启动向量库（milvus/docker-compose.yml），或检查环境变量 MILVUS_URI / MILVUS_TOKEN。"
+                    + "原始错误：" + e.getMessage(), e);
+        }
     }
 
     /**
      * 确保集合存在、schema 正确且处于已加载状态：
      * 1. 不存在  -> 创建
-     * 2. 存在但缺少 source 字段（旧版 schema）-> 删除后按新 schema 重建
+     * 2. 存在但缺少 source 字段（旧版 schema）-> 抛出异常，由人工确认后再重建
      * 3. 存在且 schema 正确 -> 直接加载
+     * <p>
+     * 注意：这里不会自动 drop 集合。删表会清空整个知识库，属于不可恢复操作，
+     * 必须由人工执行（见 docs/ARCHITECTURE.md 的"集合重建"说明）。
      */
     private void ensureCollection() {
         Boolean exists = milvusClient.hasCollection(HasCollectionReq.builder()
@@ -89,7 +98,7 @@ public class MilvusUtil {
                 .build());
 
         if (!Boolean.TRUE.equals(exists)) {
-            System.out.println("[Milvus] creating collection: " + collectionName);
+            log("creating collection: " + collectionName);
             createCollection();
             return;
         }
@@ -100,18 +109,19 @@ public class MilvusUtil {
         List<String> fieldNames = desc.getFieldNames();
 
         if (fieldNames == null || !fieldNames.contains(SOURCE_FIELD)) {
-            System.out.println("[Milvus] schema outdated (missing '" + SOURCE_FIELD + "'), recreating: " + collectionName);
-            milvusClient.dropCollection(DropCollectionReq.builder()
-                    .collectionName(collectionName)
-                    .build());
-            createCollection();
-            return;
+            throw new IllegalStateException("Milvus 集合 " + collectionName + " 的 schema 缺少字段 '"
+                    + SOURCE_FIELD + "'（旧版本结构）。为避免误删知识库数据，应用不会自动重建；"
+                    + "请确认后手动删除该集合（或迁移数据），再重新启动应用。");
         }
 
-        System.out.println("[Milvus] collection already exists, ensure loaded: " + collectionName);
+        log("collection already exists, ensure loaded: " + collectionName);
         milvusClient.loadCollection(LoadCollectionReq.builder()
                 .collectionName(collectionName)
                 .build());
+    }
+
+    private static void log(String message) {
+        System.out.println("[Milvus] " + message);
     }
 
     /**
@@ -179,28 +189,39 @@ public class MilvusUtil {
                 .build();
 
         Boolean loaded = milvusClient.getLoadState(customSetupLoadStateReq1);
-        System.out.println(loaded);
+        log("load state after create: " + loaded);
     }
 
     /**
-     * 插入文本+向量到Milvus
+     * 批量插入文本+向量到 Milvus（一次请求写入整篇文档的所有分块）。
      *
-     * @param source 来源文件名，用于后续按文档删除
+     * @param texts   文本分块
+     * @param vectors 与 texts 一一对应的向量
+     * @param source  来源文件名，用于后续按文档删除
      */
-    public void insertData(String text, List<Float> vector, String source) {
-        List<JSONObject> data = new ArrayList<>();
-        JSONObject jsonObject = new JSONObject();
-        jsonObject.put("text", text);
-        jsonObject.put("vector", vector);
-        jsonObject.put(SOURCE_FIELD, source);
-        data.add(jsonObject);
+    public void insertBatch(List<String> texts, List<List<Float>> vectors, String source) {
+        if (texts == null || texts.isEmpty()) {
+            return;
+        }
+        if (vectors == null || vectors.size() != texts.size()) {
+            throw new IllegalArgumentException("文本分块数量与向量数量不一致：texts="
+                    + (texts == null ? 0 : texts.size())
+                    + "，vectors=" + (vectors == null ? 0 : vectors.size()));
+        }
 
-        InsertReq insertReq = InsertReq.builder()
+        List<JSONObject> data = new ArrayList<>(texts.size());
+        for (int i = 0; i < texts.size(); i++) {
+            JSONObject row = new JSONObject();
+            row.put("text", texts.get(i));
+            row.put("vector", vectors.get(i));
+            row.put(SOURCE_FIELD, source);
+            data.add(row);
+        }
+
+        milvusClient.insert(InsertReq.builder()
                 .collectionName(collectionName)
                 .data(data)
-                .build();
-
-        milvusClient.insert(insertReq);
+                .build());
     }
 
     /**
