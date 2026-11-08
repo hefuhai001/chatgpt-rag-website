@@ -138,6 +138,14 @@ export const useChatStore = defineStore('chat', () => {
     reset()
   }
 
+  /** 当前进行中的流式请求，供"停止生成"中断 */
+  let controller: AbortController | null = null
+
+  /** 用户主动停止生成：中断请求，已输出的内容保留 */
+  function stop() {
+    controller?.abort()
+  }
+
   async function send(question: string) {
     const text = question.trim()
     const auth = useAuthStore()
@@ -147,6 +155,9 @@ export const useChatStore = defineStore('chat', () => {
     const botId = ++seq
     messages.value.push({ id: botId, role: 'bot', text: '', loading: true, streaming: true })
     sending.value = true
+
+    const currentController = new AbortController()
+    controller = currentController
 
     try {
       // 首条提问时创建会话，标题取问题前 30 字
@@ -161,20 +172,27 @@ export const useChatStore = defineStore('chat', () => {
           onDelta: (delta) => appendDelta(botId, delta),
           onDone: ({ refs }) => patch(botId, { refs: refs.length > 0 ? refs : undefined }),
         },
-        { sessionId: sessionId.value },
+        { sessionId: sessionId.value, signal: currentController.signal },
       )
 
       await loadSessions()
     } catch (e) {
-      const message = e instanceof Error ? e.message : '抱歉，服务暂时不可用，请稍后重试'
-      const current = messages.value.find((item) => item.id === botId)
-      if (current?.text) {
-        // 已输出部分内容：保留原文，仅提示中断
-        appendDelta(botId, `\n\n（回答中断：${message}）`)
+      // fetch 中断抛的是 DOMException（不继承 Error），只能看 name
+      if (typeof e === 'object' && e !== null && (e as { name?: string }).name === 'AbortError') {
+        // 用户点了停止：保留已生成内容，只补一句说明
+        appendDelta(botId, '\n\n（已停止生成）')
       } else {
-        patch(botId, { text: message })
+        const message = e instanceof Error ? e.message : '抱歉，服务暂时不可用，请稍后重试'
+        const current = messages.value.find((item) => item.id === botId)
+        if (current?.text) {
+          // 已输出部分内容：保留原文，仅提示中断
+          appendDelta(botId, `\n\n（回答中断：${message}）`)
+        } else {
+          patch(botId, { text: message })
+        }
       }
     } finally {
+      if (controller === currentController) controller = null
       patch(botId, { loading: false, streaming: false })
       sending.value = false
     }
@@ -195,6 +213,7 @@ export const useChatStore = defineStore('chat', () => {
     loadingSessions,
     revision,
     send,
+    stop,
     reset,
     newChat,
     loadSessions,

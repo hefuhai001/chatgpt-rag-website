@@ -163,13 +163,22 @@ onMounted(scrollToBottom)
           class="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-[15px] text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-500/15 disabled:opacity-60"
         />
         <button
+          v-if="!chat.sending"
           type="button"
           @click="send()"
-          :disabled="chat.sending"
-          class="flex shrink-0 items-center gap-2 rounded-2xl bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-4 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex shrink-0 items-center gap-2 rounded-2xl bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-4 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 transition hover:brightness-110 active:scale-95"
         >
           <span class="hidden sm:inline">发送</span>
           <span v-icon="'send'" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
+        </button>
+        <button
+          v-else
+          type="button"
+          @click="chat.stop()"
+          class="flex shrink-0 items-center gap-2 rounded-2xl border border-rose-200 bg-white px-6 py-4 text-sm font-semibold text-rose-600 shadow-sm transition hover:bg-rose-50 active:scale-95"
+        >
+          <span class="hidden sm:inline">停止</span>
+          <span v-icon="'square'" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
         </button>
       </div>
 

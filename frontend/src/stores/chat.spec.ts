@@ -79,7 +79,7 @@ describe('stores/chat', () => {
     expect(streamChat).toHaveBeenCalledWith(
       '如何退款？',
       expect.objectContaining({ onDelta: expect.any(Function) }),
-      { sessionId: 's-1' },
+      expect.objectContaining({ sessionId: 's-1', signal: expect.any(AbortSignal) }),
     )
     expect(chat.sessionId).toBe('s-1')
     expect(chat.messages.map((m) => m.role)).toEqual(['bot', 'user', 'bot'])
@@ -98,7 +98,7 @@ describe('stores/chat', () => {
     expect(streamChat).toHaveBeenCalledWith(
       '第二个问题',
       expect.any(Object),
-      { sessionId: 's-1' },
+      expect.objectContaining({ sessionId: 's-1' }),
     )
   })
 
@@ -143,6 +143,32 @@ describe('stores/chat', () => {
     expect(bot?.text).toContain('已生成一半')
     expect(bot?.text).toContain('回答中断：连接中断')
     expect(chat.sending).toBe(false)
+  })
+
+  it('停止生成会中断当前请求并保留已输出内容', async () => {
+    vi.mocked(createSession).mockResolvedValue(SESSION)
+    let signal: AbortSignal | undefined
+    vi.mocked(streamChat).mockImplementation((_question, _handlers, options) => {
+      signal = options?.signal
+      return new Promise<void>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'))
+        })
+      })
+    })
+
+    const chat = useChatStore()
+    const pending = chat.send('问题')
+
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    chat.stop()
+    await pending
+
+    expect(signal?.aborted).toBe(true)
+    expect(chat.sending).toBe(false)
+    expect(chat.messages.at(-1)?.text).toContain('已停止生成')
+    expect(chat.messages.at(-1)?.streaming).toBe(false)
+    expect(chat.messages.at(-1)?.loading).toBe(false)
   })
 
   it('空白问题不发起请求', async () => {

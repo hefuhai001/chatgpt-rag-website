@@ -132,6 +132,8 @@ export async function postEventStream(
       }
     }
   } finally {
+    // 主动取消读取：调用方中断（AbortController）或解析抛错时，及时关闭底层连接
+    await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }
