@@ -81,7 +81,30 @@ public class EmbeddingClient {
             }
             return vector;
         } catch (Exception e) {
-            throw new IllegalStateException("向量化请求失败（模型 " + model + "）：" + e.getMessage(), e);
+            throw new IllegalStateException(buildErrorMessage(e), e);
         }
+    }
+
+    /**
+     * 把服务商的错误码翻译成可执行的排查提示，避免把账号问题误判成参数问题
+     */
+    private String buildErrorMessage(Exception e) {
+        String raw = String.valueOf(e.getMessage());
+        String hint;
+        if (raw.contains("Arrearage") || raw.contains("overdue-payment")
+                || raw.contains("account is in good standing")) {
+            hint = "阿里云百炼账号已欠费或未结清账单，请先到 https://bailian.console.aliyun.com 充值/结清欠款；"
+                    + "如需立即恢复，可通过 EMBEDDING_BASE_URL / EMBEDDING_MODEL / EMBEDDING_API_KEY 切换到其他向量化服务";
+        } else if (raw.contains("InvalidApiKey") || raw.contains("invalid_api_key")) {
+            hint = "向量化模型 API Key 无效，请检查 EMBEDDING_API_KEY（或 DASHSCOPE_API_KEY）";
+        } else if (raw.contains("ModelNotFound") || raw.contains("model not exist")
+                || raw.contains("InvalidParameter.Model")) {
+            hint = "模型 " + model + " 未开通或名称错误，请在百炼控制台开通该模型，或修改 EMBEDDING_MODEL";
+        } else if (raw.contains("Throttling")) {
+            hint = "请求被限流，请降低并发或稍后重试";
+        } else {
+            hint = "请检查 EMBEDDING_BASE_URL / EMBEDDING_MODEL / EMBEDDING_API_KEY 配置";
+        }
+        return "向量化请求失败（模型 " + model + "）：" + hint + "。原始响应：" + raw;
     }
 }
