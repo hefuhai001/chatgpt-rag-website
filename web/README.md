@@ -18,7 +18,7 @@ RAG 知识库问答系统的前端工程，后端为同仓库根目录下的 Spr
 | 样式 | Tailwind CSS v4，通过 `@tailwindcss/vite` 插件接入 |
 | 图标 | Lucide（CDN UMD + 自定义 `v-icon` 指令，无需 npm 依赖） |
 | 包管理 | pnpm |
-| 测试 | Playwright（`e2e/`） |
+| 测试 | Vitest + `@vue/test-utils` + jsdom（单元/组件）、Playwright（`e2e/`） |
 
 ## 快速开始
 
@@ -132,13 +132,41 @@ server {
 }
 ```
 
+## 测试
+
+### 单元 / 组件测试（Vitest + @vue/test-utils + jsdom）
+
+```bash
+pnpm test:unit         # 跑一次
+pnpm test:unit:watch   # watch 模式
+```
+
+| 测试文件 | 覆盖内容 |
+| -------- | -------- |
+| `src/api/http.spec.ts` | fetch 封装：JSON 解析、请求头与 body、后端 message 透传、非 JSON 错误回退、纯文本与 FormData、DELETE |
+| `src/stores/auth.spec.ts` | localStorage 恢复/损坏兜底、登录成功持久化、失败不改状态、注册即登录、昵称回退、退出清理 |
+| `src/stores/chat.spec.ts` | 首问自动建会话、复用已有会话、失败提示、空白/未登录不发请求、历史回填与引用计数、空会话兜底、删除会话与重置 |
+| `src/stores/documents.spec.ts` | 列表加载与分块汇总、接口失败兜底 |
+| `src/views/LoginView.spec.ts` | 空表单校验、登录成功跳转、错误提示、注册模式校验与带昵称注册 |
+| `src/components/AppSidebar.spec.ts` | 用户/知识库统计展示、会话列表渲染、点击会话跳转、删除确认（确认/取消）、退出登录 |
+
+接口层统一用 `vi.mock('@/api/...')` 打桩，测试不依赖后端与网络。
+
+### 端到端测试（Playwright）
+
+```bash
+npx playwright install   # 首次需安装浏览器
+pnpm test:e2e            # 会自动拉起 dev server（见 playwright.config.ts）
+```
+
+`e2e/vue.spec.ts` 覆盖纯前端路径：未登录跳转 `/login`、登录/注册切换、空表单校验提示，不依赖后端接口。
+
 ## 其他脚本
 
 ```bash
-pnpm type-check   # vue-tsc 类型检查
+pnpm type-check   # vue-tsc 类型检查（含 src 下的 .spec.ts）
 pnpm lint         # oxlint + eslint
 pnpm format       # oxfmt 格式化 src/
-pnpm test:e2e     # Playwright 端到端测试（首次需 npx playwright install）
 ```
 
 ## 登录态与数据流

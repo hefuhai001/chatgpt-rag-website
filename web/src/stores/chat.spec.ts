@@ -1,0 +1,196 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/api/rag', () => ({ chat: vi.fn() }))
+vi.mock('@/api/sessions', () => ({
+  createSession: vi.fn(),
+  listSessions: vi.fn(),
+  listMessages: vi.fn(),
+  deleteSession: vi.fn(),
+}))
+
+import { chat as chatApi } from '@/api/rag'
+import { createSession, deleteSession, listMessages, listSessions } from '@/api/sessions'
+import type { ChatMessage, ChatSession } from '@/api/sessions'
+import { useAuthStore } from './auth'
+import { useChatStore } from './chat'
+
+const SESSION: ChatSession = {
+  id: 's-1',
+  userId: 'u-1',
+  title: '如何退款？',
+  messageCount: 2,
+  createdAt: '2026-11-08T22:57:55.360+08:00',
+  updatedAt: '2026-11-08T22:57:55.360+08:00',
+}
+
+function message(partial: Partial<ChatMessage>): ChatMessage {
+  return {
+    id: 'm-1',
+    sessionId: 's-1',
+    userId: 'u-1',
+    role: 'user',
+    content: '',
+    refs: null,
+    createdAt: '2026-11-08T22:57:55.360+08:00',
+    ...partial,
+  }
+}
+
+describe('stores/chat', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.mocked(chatApi).mockReset()
+    vi.mocked(createSession).mockReset()
+    vi.mocked(listSessions).mockReset()
+    vi.mocked(listMessages).mockReset()
+    vi.mocked(deleteSession).mockReset()
+
+    useAuthStore().user = {
+      id: 'u-1',
+      username: 'alice',
+      nickname: '爱丽丝',
+      enabled: true,
+      createdAt: '',
+      updatedAt: '',
+    }
+    vi.mocked(listSessions).mockResolvedValue([])
+  })
+
+  it('首条提问会自动创建会话并带上会话 ID', async () => {
+    vi.mocked(createSession).mockResolvedValue(SESSION)
+    vi.mocked(chatApi).mockResolvedValue('这是回答')
+    const chat = useChatStore()
+
+    await chat.send('如何退款？')
+
+    expect(createSession).toHaveBeenCalledWith('u-1', '如何退款？')
+    expect(chatApi).toHaveBeenCalledWith('如何退款？', 's-1', 'u-1')
+    expect(chat.sessionId).toBe('s-1')
+    expect(chat.messages.map((m) => m.role)).toEqual(['bot', 'user', 'bot'])
+    expect(chat.messages.at(-1)?.text).toBe('这是回答')
+    expect(chat.sending).toBe(false)
+  })
+
+  it('已有会话时复用，不重复创建', async () => {
+    vi.mocked(chatApi).mockResolvedValue('答案')
+    const chat = useChatStore()
+    chat.sessionId = 's-1'
+
+    await chat.send('第二个问题')
+
+    expect(createSession).not.toHaveBeenCalled()
+    expect(chatApi).toHaveBeenCalledWith('第二个问题', 's-1', 'u-1')
+  })
+
+  it('回答失败时把错误信息展示在气泡里', async () => {
+    vi.mocked(createSession).mockResolvedValue(SESSION)
+    vi.mocked(chatApi).mockRejectedValue(new Error('向量化请求失败（模型 text-embedding-v4）'))
+    const chat = useChatStore()
+
+    await chat.send('问题')
+
+    expect(chat.messages.at(-1)?.text).toContain('向量化请求失败')
+    expect(chat.messages.at(-1)?.loading).toBeFalsy()
+    expect(chat.sending).toBe(false)
+  })
+
+  it('空白问题不发起请求', async () => {
+    const chat = useChatStore()
+
+    await chat.send('   ')
+
+    expect(chatApi).not.toHaveBeenCalled()
+    expect(chat.messages).toHaveLength(1)
+  })
+
+  it('未登录时不发起请求', async () => {
+    useAuthStore().user = null
+    const chat = useChatStore()
+
+    await chat.send('问题')
+
+    expect(chatApi).not.toHaveBeenCalled()
+  })
+
+  it('打开历史会话会回填消息并计算引用数量', async () => {
+    vi.mocked(listMessages).mockResolvedValue([
+      message({ id: 'm-1', role: 'user', content: '如何退款？' }),
+      message({ id: 'm-2', role: 'assistant', content: '在订单页申请。', refs: '["片段A","片段B"]' }),
+    ])
+    const chat = useChatStore()
+
+    await chat.openSession('s-1')
+
+    expect(chat.sessionId).toBe('s-1')
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[0]?.role).toBe('user')
+    expect(chat.messages[1]?.role).toBe('bot')
+    expect(chat.messages[1]?.refsCount).toBe(2)
+  })
+
+  it('空会话回退到欢迎语', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    const chat = useChatStore()
+
+    await chat.openSession('s-1')
+
+    expect(chat.messages).toHaveLength(1)
+    expect(chat.messages[0]?.role).toBe('bot')
+  })
+
+  it('历史接口异常时展示欢迎语而不是崩溃', async () => {
+    vi.mocked(listMessages).mockRejectedValue(new Error('会话不存在'))
+    const chat = useChatStore()
+
+    await chat.openSession('missing')
+
+    expect(chat.messages).toHaveLength(1)
+  })
+
+  it('删除当前会话会重置视图', async () => {
+    vi.mocked(deleteSession).mockResolvedValue()
+    const chat = useChatStore()
+    chat.sessionId = 's-1'
+
+    await chat.removeSession('s-1')
+
+    expect(deleteSession).toHaveBeenCalledWith('s-1')
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toHaveLength(1)
+  })
+
+  it('删除其它会话不影响当前视图', async () => {
+    vi.mocked(deleteSession).mockResolvedValue()
+    const chat = useChatStore()
+    chat.sessionId = 's-2'
+
+    await chat.removeSession('s-1')
+
+    expect(chat.sessionId).toBe('s-2')
+  })
+
+  it('loadSessions 拉取当前用户会话，失败时清空', async () => {
+    vi.mocked(listSessions).mockResolvedValueOnce([SESSION])
+    const chat = useChatStore()
+
+    await chat.loadSessions()
+    expect(chat.sessions).toHaveLength(1)
+    expect(chat.loadingSessions).toBe(false)
+
+    vi.mocked(listSessions).mockRejectedValueOnce(new Error('boom'))
+    await chat.loadSessions()
+    expect(chat.sessions).toHaveLength(0)
+  })
+
+  it('新对话会清空会话与消息', () => {
+    const chat = useChatStore()
+    chat.sessionId = 's-1'
+
+    chat.newChat()
+
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toHaveLength(1)
+  })
+})

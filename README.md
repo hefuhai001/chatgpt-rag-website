@@ -423,7 +423,11 @@ chatgpt-rag-website/
 ## 测试
 
 ```bash
-mvn test        # 运行全部测试（62 个用例，无需启动 Milvus / MySQL）
+mvn test        # 后端：62 个用例，无需启动 Milvus / MySQL
+
+cd web
+pnpm test:unit  # 前端：Vitest 单元/组件测试
+pnpm test:e2e   # 前端：Playwright 冒烟测试（首次需 npx playwright install）
 ```
 
 | 测试类 | 类型 | 覆盖内容 |
