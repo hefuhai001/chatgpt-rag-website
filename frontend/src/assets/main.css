@@ -39,3 +39,169 @@
     height: 100%;
   }
 }
+
+/* Markdown 消息排版（v-html 渲染结果） */
+@layer components {
+  .md-body {
+    overflow-wrap: anywhere;
+  }
+
+  .md-body > :first-child {
+    margin-top: 0;
+  }
+
+  .md-body > :last-child {
+    margin-bottom: 0;
+  }
+
+  .md-body p {
+    margin: 0.5em 0;
+  }
+
+  .md-body h1,
+  .md-body h2,
+  .md-body h3,
+  .md-body h4 {
+    margin: 0.9em 0 0.45em;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .md-body h1 {
+    font-size: 1.35em;
+  }
+
+  .md-body h2 {
+    font-size: 1.2em;
+  }
+
+  .md-body h3 {
+    font-size: 1.08em;
+  }
+
+  .md-body ul,
+  .md-body ol {
+    margin: 0.5em 0;
+    padding-left: 1.4em;
+  }
+
+  .md-body ul {
+    list-style: disc;
+  }
+
+  .md-body ol {
+    list-style: decimal;
+  }
+
+  .md-body li {
+    margin: 0.25em 0;
+  }
+
+  .md-body li > ul,
+  .md-body li > ol {
+    margin: 0.25em 0;
+  }
+
+  .md-body strong {
+    font-weight: 600;
+  }
+
+  .md-body a {
+    color: var(--color-primary-600);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .md-body code {
+    padding: 0.1em 0.35em;
+    border-radius: 0.3em;
+    background: #f1f5f9;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+  }
+
+  .md-body pre {
+    margin: 0.7em 0;
+    padding: 0.85em 1em;
+    overflow-x: auto;
+    border-radius: 0.75em;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 0.9em;
+    line-height: 1.6;
+  }
+
+  .md-body pre code {
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1em;
+  }
+
+  .md-body blockquote {
+    margin: 0.7em 0;
+    padding: 0.1em 0 0.1em 0.9em;
+    border-left: 3px solid #cbd5e1;
+    color: #64748b;
+  }
+
+  .md-body hr {
+    margin: 1em 0;
+    border: 0;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .md-body table {
+    display: block;
+    max-width: 100%;
+    margin: 0.7em 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.95em;
+  }
+
+  .md-body th,
+  .md-body td {
+    padding: 0.4em 0.7em;
+    border: 1px solid #e2e8f0;
+    text-align: left;
+  }
+
+  .md-body th {
+    background: #f8fafc;
+    font-weight: 600;
+  }
+
+  /* 用户气泡：深色背景下的浅色配色 */
+  .md-body-user a {
+    color: #ffffff;
+  }
+
+  .md-body-user code {
+    background: rgb(255 255 255 / 0.2);
+    color: #ffffff;
+  }
+
+  .md-body-user pre {
+    background: rgb(0 0 0 / 0.3);
+    color: #f1f5f9;
+  }
+
+  .md-body-user blockquote {
+    border-left-color: rgb(255 255 255 / 0.45);
+    color: rgb(255 255 255 / 0.85);
+  }
+
+  .md-body-user hr {
+    border-top-color: rgb(255 255 255 / 0.3);
+  }
+
+  .md-body-user th,
+  .md-body-user td {
+    border-color: rgb(255 255 255 / 0.35);
+  }
+
+  .md-body-user th {
+    background: rgb(255 255 255 / 0.15);
+  }
+}

@@ -57,6 +57,7 @@ frontend (5173)  ──/api──▶  backend (8080)  ──▶  Milvus (19530)
 | 层 | 技术 |
 | -- | ---- |
 | 前端 | Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind CSS v4 |
+| 消息渲染 | `markdown-it` + `DOMPurify`（防 XSS，气泡支持标题/列表/表格/代码块） |
 | 后端 | Spring Boot 3.4.13 / Java 17 + Spring Data JPA + MySQL 8 |
 | 向量库 | Milvus 2.5.4（etcd + MinIO + Attu，docker compose） |
 | 模型调用 | `openai-java` 4.28.0（DeepSeek 对话 / DashScope 向量化） |
@@ -126,7 +127,7 @@ pnpm dev
 # 后端（62 个用例，不依赖 Milvus / MySQL / Key）
 cd backend && mvn test
 
-# 前端单元 / 组件测试（40 个用例）
+# 前端单元 / 组件测试（45 个用例）
 cd frontend && pnpm test:unit
 
 # 前端 E2E 冒烟（首次需 npx playwright install）

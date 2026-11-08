@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 
+import MarkdownMessage from '@/components/MarkdownMessage.vue'
 import { useChatStore } from '@/stores/chat'
 
 const chat = useChatStore()
@@ -75,14 +76,14 @@ onMounted(scrollToBottom)
 
       <div
         v-else
-        class="min-w-0 max-w-[78%] break-words whitespace-pre-line rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed"
+        class="min-w-0 max-w-[78%] break-words rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed"
         :class="
           m.role === 'user'
             ? 'rounded-tr-md bg-primary-500 text-white shadow-md shadow-primary-500/25'
             : 'rounded-tl-md bg-white text-slate-700 ring-1 ring-slate-200'
         "
       >
-        {{ m.text }}
+        <MarkdownMessage :text="m.text" :tone="m.role" />
         <span
           v-if="m.role === 'bot' && m.refsCount"
           class="mt-1.5 flex items-center gap-1 text-[11px] text-slate-400"

@@ -16,6 +16,7 @@ RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` �
 | 路由 | Vue Router（`/login`、`/chat`、`/docs`，含登录守卫） |
 | 状态 | Pinia（`auth`、`chat`、`documents`、`ui` 四个 store） |
 | 样式 | Tailwind CSS v4，通过 `@tailwindcss/vite` 插件接入 |
+| Markdown | `markdown-it` 渲染 + `DOMPurify` 净化（消息气泡，见 `src/utils/markdown.ts`） |
 | 图标 | Lucide（CDN UMD + 自定义 `v-icon` 指令，无需 npm 依赖） |
 | 包管理 | pnpm |
 | 测试 | Vitest + `@vue/test-utils` + jsdom（单元/组件）、Playwright（`e2e/`） |
@@ -73,7 +74,10 @@ frontend/
     │   └── ui.ts               # 移动端侧边栏抽屉开关
     ├── components/
     │   ├── AppSidebar.vue      # 侧边栏（导航、会话历史、知识库统计、用户/退出）
-    │   └── AppHeader.vue       # 顶栏（移动端菜单与退出、桌面端标题）
+    │   ├── AppHeader.vue       # 顶栏（移动端菜单与退出、桌面端标题）
+    │   └── MarkdownMessage.vue # 消息气泡内的 Markdown 渲染（含用户/助手两套配色）
+    ├── utils/
+    │   └── markdown.ts         # markdown-it 配置 + DOMPurify 净化（外链新窗口）
     └── views/
         ├── LoginView.vue       # 登录 / 注册
         ├── ChatView.vue        # 问答页
