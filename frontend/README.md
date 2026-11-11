@@ -99,7 +99,8 @@ frontend/
 @import 'tailwindcss';
 
 @theme {
-  --color-primary-500: #407b43;                    /* primary 50~900 完整色板 */
+  --color-primary-500: #1f6fb8;                    /* 企业商务蓝，primary 50~900 完整色板 */
+  --color-navy-900: #0a1f38;                       /* 侧边栏等深色区块 */
   --font-sans: 'PingFang SC', 'Microsoft YaHei', ...;
   --animate-fade-up: fade-up 0.28s ease-out both;  /* → animate-fade-up */
   @keyframes fade-up { ... }
@@ -108,6 +109,17 @@ frontend/
 
 新增设计变量（颜色、字体、动画）都加到 `@theme` 里，Tailwind 会自动生成对应工具类。
 `primary` 主色用 `bg-primary-500` / `text-primary-700` 这类类名，动画用 `animate-fade-up`。
+
+配色方案（企业商务蓝）：
+
+| 用途 | 取值 | 说明 |
+| ---- | ---- | ---- |
+| 主色 | `primary-500` `#1f6fb8` | 按钮、选中态、强调文字；白字对比度约 5.1:1，满足 WCAG AA |
+| 主色深 | `primary-600/700` `#195b98` / `#164a7b` | hover、渐变深端、链接 |
+| 主色浅 | `primary-50/100` `#f2f7fd` / `#e3eefb` | 卡片底、标签底、hover 背景 |
+| 侧边栏 | `navy-800/900` `#0e2c4c` / `#0a1f38` | 与主色同族的海军蓝，比中性灰黑更有商务辨识度 |
+| 中性色 | `slate-50` ~ `slate-800` | 页面底色、边框、正文；本身带蓝调，与主色协调 |
+| 语义色 | `rose`（危险）/ `amber`（内置角色标记） | 与主色相互独立，保持警示语义 |
 
 ### 图标
 

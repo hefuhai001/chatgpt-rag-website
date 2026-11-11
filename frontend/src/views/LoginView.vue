@@ -49,7 +49,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-slate-100 px-4">
+  <div class="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-slate-50 px-4">
     <div class="pointer-events-none absolute -left-24 top-0 h-80 w-80 rounded-full bg-primary-400/25 blur-3xl"></div>
     <div class="pointer-events-none absolute -right-20 bottom-0 h-96 w-96 rounded-full bg-primary-600/15 blur-3xl"></div>
 

@@ -6,17 +6,24 @@
     'PingFang SC', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
     sans-serif;
 
-  --color-primary: #407b43;
-  --color-primary-50: #f0f7f0;
-  --color-primary-100: #dcecdd;
-  --color-primary-200: #bcd9be;
-  --color-primary-300: #93c096;
-  --color-primary-400: #66a26a;
-  --color-primary-500: #407b43;
-  --color-primary-600: #356834;
-  --color-primary-700: #2c532e;
-  --color-primary-800: #264428;
-  --color-primary-900: #203923;
+  /* 企业商务蓝：500 为主色（白字对比度约 5.1:1，满足 WCAG AA），整体偏低饱和藏青调 */
+  --color-primary: #1f6fb8;
+  --color-primary-50: #f2f7fd;
+  --color-primary-100: #e3eefb;
+  --color-primary-200: #c2dcf6;
+  --color-primary-300: #8cbfec;
+  --color-primary-400: #529fdd;
+  --color-primary-500: #1f6fb8;
+  --color-primary-600: #195b98;
+  --color-primary-700: #164a7b;
+  --color-primary-800: #143c64;
+  --color-primary-900: #12314f;
+
+  /* 侧边栏等深色区块用海军蓝，与主色同族，比中性灰黑更具商务辨识度 */
+  --color-navy-50: #eef3f9;
+  --color-navy-700: #123a63;
+  --color-navy-800: #0e2c4c;
+  --color-navy-900: #0a1f38;
 
   --animate-fade-up: fade-up 0.28s ease-out both;
 

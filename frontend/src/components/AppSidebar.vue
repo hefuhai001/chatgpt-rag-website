@@ -56,7 +56,7 @@ async function logout() {
 
 <template>
   <aside
-    class="w-72 shrink-0 flex-col bg-slate-900"
+    class="w-72 shrink-0 flex-col bg-navy-900"
     :class="ui.sidebarOpen ? 'fixed inset-y-0 left-0 z-40 flex md:static' : 'hidden md:flex'"
   >
     <div class="flex items-center gap-3 px-5 py-5">
@@ -108,7 +108,7 @@ async function logout() {
               :class="
                 route.path === t.to
                   ? 'bg-primary-500 text-white'
-                  : 'bg-slate-800 text-primary-300 group-hover:bg-primary-500 group-hover:text-white'
+                  : 'bg-navy-800 text-primary-300 group-hover:bg-primary-500 group-hover:text-white'
               "
             >
               <span v-icon="t.icon" class="inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"></span>
