@@ -10,7 +10,7 @@ vi.mock('@/api/rag', () => ({
 }))
 
 import { listDocuments, type DocumentMeta } from '@/api/rag'
-import { useDocumentsStore } from './documents'
+import { useDocumentsStore } from '../documents'
 
 const DOC: DocumentMeta = {
   id: 'd-1',

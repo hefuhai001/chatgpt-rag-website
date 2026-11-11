@@ -12,8 +12,8 @@ vi.mock('@/api/sessions', () => ({
 import { streamChat, type RagRef } from '@/api/rag'
 import { createSession, deleteSession, listMessages, listSessions } from '@/api/sessions'
 import type { ChatMessage, ChatSession } from '@/api/sessions'
-import { useAuthStore } from './auth'
-import { useChatStore } from './chat'
+import { useAuthStore } from '../auth'
+import { useChatStore } from '../chat'
 
 const SESSION: ChatSession = {
   id: 's-1',

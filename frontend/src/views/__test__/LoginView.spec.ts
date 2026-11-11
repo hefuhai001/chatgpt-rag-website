@@ -17,7 +17,7 @@ vi.mock('@/api/users', () => ({
 }))
 
 import { login as loginApi, register as registerApi, type UserProfile } from '@/api/users'
-import LoginView from './LoginView.vue'
+import LoginView from '../LoginView.vue'
 
 const ALICE: UserProfile = {
   id: 'u-1',

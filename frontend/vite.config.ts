@@ -25,7 +25,15 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.spec.ts'],
+    include: ['src/**/__test__/**/*.spec.ts'],
     restoreMocks: true,
+    coverage: {
+      provider: 'v8',
+      // text 输出到终端，html 生成可交互的网页报告，lcov 供 CI / IDE 插件读取
+      reporter: ['text', 'html', 'lcov'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.{ts,vue}'],
+      exclude: ['src/**/__test__/**', 'src/main.ts', 'src/**/*.d.ts'],
+    },
   },
 })

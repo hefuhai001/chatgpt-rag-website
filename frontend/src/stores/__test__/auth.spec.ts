@@ -17,7 +17,7 @@ import {
   type AuthResult,
   type UserProfile,
 } from '@/api/users'
-import { useAuthStore } from './auth'
+import { useAuthStore } from '../auth'
 
 const ALICE: UserProfile = {
   id: 'u-1',

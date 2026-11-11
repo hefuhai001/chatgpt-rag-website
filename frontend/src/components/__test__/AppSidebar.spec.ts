@@ -20,7 +20,7 @@ vi.mock('@/api/sessions', () => ({
 }))
 
 import { deleteSession, listSessions, type ChatSession } from '@/api/sessions'
-import AppSidebar from './AppSidebar.vue'
+import AppSidebar from '../AppSidebar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
 import { useDocumentsStore } from '@/stores/documents'

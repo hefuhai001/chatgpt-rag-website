@@ -10,7 +10,7 @@ import {
   postText,
   setAuthToken,
   type SseEvent,
-} from './http'
+} from '../http'
 
 const fetchMock = vi.fn()
 

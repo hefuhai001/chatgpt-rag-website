@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
-import MarkdownMessage from './MarkdownMessage.vue'
+import MarkdownMessage from '../MarkdownMessage.vue'
 
 describe('MarkdownMessage', () => {
   it('渲染粗体、列表与行内代码', () => {
