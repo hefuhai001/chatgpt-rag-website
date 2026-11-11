@@ -1,46 +1,149 @@
-# 挂载运行：后端直接挂 Maven 打好的 jar，前端直接挂 pnpm build 的 dist，不需要构建镜像
+# =============================================================================
+# 一体化编排：基础设施 + 应用 + 打包，全部由仓库根目录的 .env 驱动
 #
-# 使用步骤：
-#   1. 打包产物
-#        cd backend  && mvn -DskipTests package       # 生成 backend/target/app.jar
-#        cd frontend && pnpm install && pnpm build    # 生成 frontend/dist
-#   2. 启动依赖（宿主机上的 MySQL + Milvus）
-#        cd milvus && docker compose up -d
-#   3. 启动应用
-#        docker compose up -d
+#   首次使用          cp .env.example .env      (Windows: copy .env.example .env)
 #
-# 访问 http://localhost:8081（Nginx 静态站点 + /api 反代到后端）
-# 修改代码后：重新打包 → docker compose restart backend / nginx 重新读取挂载目录
+#   开发（只起依赖，前后端在本地跑）   docker compose up -d
+#   上线（基础设施 + 后端 + 前端）     docker compose --profile app up -d
+#   打包（容器内打 jar / dist）        docker compose --profile build run --rm backend-build
+#                                      docker compose --profile build run --rm frontend-build
+#   停止                              docker compose --profile app down
+#
+# 也可以直接用根目录的 Makefile：make dev / make up / make build / make down
+#
+# 说明：
+#   - 不构建业务镜像，后端挂载 backend/target/app.jar，前端挂载 frontend/dist
+#   - 应用服务放在 app profile 里，所以开发时默认的 up 不会占用 8080/8081
+# =============================================================================
 name: rag-website
 
 services:
+  # ==================== 基础设施（默认启动，开发与上线共用） ====================
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: milvus-etcd
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    volumes:
+      - etcd_data:/etcd
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - rag-net
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: milvus-minio
+    environment:
+      # 新版 MinIO（2021-04 之后）已移除 MINIO_ACCESS_KEY / MINIO_SECRET_KEY，必须用 ROOT_USER / ROOT_PASSWORD
+      # 凭据来自根目录 .env；未配置时启动直接失败，不会退化成弱口令
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?请在根目录 .env 中设置 MINIO_ROOT_USER}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?请在根目录 .env 中设置 MINIO_ROOT_PASSWORD}"
+    ports:
+      - "9001:9001"
+      - "9000:9000"
+    volumes:
+      - minio_data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - rag-net
+
+  milvus:
+    image: milvusdb/milvus:v2.5.4
+    container_name: milvus-standalone
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      # 必须与 MinIO 的 root 凭据一致，因此复用同一组变量，只在 .env 里维护一份
+      MINIO_ACCESS_KEY_ID: "${MINIO_ROOT_USER:?请在根目录 .env 中设置 MINIO_ROOT_USER}"
+      MINIO_SECRET_ACCESS_KEY: "${MINIO_ROOT_PASSWORD:?请在根目录 .env 中设置 MINIO_ROOT_PASSWORD}"
+    volumes:
+      # Milvus 2.5 的数据目录是 /var/lib/milvus，写成三段式会被解析错误导致卷挂载丢失
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - rag-net
+
+  attu:
+    image: zilliz/attu:v2.5.10
+    container_name: milvus-attu
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "8000:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - rag-net
+
+  # ==================== 应用（--profile app 时才启动） ====================
+
   backend:
+    profiles: ["app"]
     image: eclipse-temurin:17-jre
     container_name: rag-backend
     working_dir: /app
     # 用 sh -c 是为了让容器退出时 java 进程能收到信号
-    command: ["sh", "-c", "exec java -Xms256m -Xmx512m -Duser.timezone=Asia/Shanghai -jar /app/app.jar"]
-    # 密钥沿用 backend/.env（不存在时跳过）
+    command: ["sh", "-c", "exec java -Xms256m -Xmx512m -Duser.timezone=${TZ:-Asia/Shanghai} -jar /app/app.jar"]
+    # 全部配置（密钥、MySQL、模型、检索参数）都来自根目录 .env
     env_file:
-      - path: ./backend/.env
-        required: false
+      - ./.env
     environment:
-      TZ: Asia/Shanghai
-      # 容器内的 localhost 指向容器自己，这里显式改成宿主机
-      MYSQL_URL: "jdbc:mysql://host.docker.internal:3306/db_chatgpt_rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
-      MILVUS_URI: "http://host.docker.internal:19530"
-      MILVUS_TOKEN: "root:Milvus"
+      TZ: ${TZ:-Asia/Shanghai}
+      # 容器内 localhost 指向容器自己，MySQL 在宿主机上，因此显式改掉
+      MYSQL_HOST: host.docker.internal
+      MYSQL_PORT: "3306"
+      # Milvus 与应用同处一个 compose 网络，直接用服务名，不需要 host.docker.internal
+      MILVUS_URI: http://milvus:19530
     volumes:
-      # jar 以只读方式挂进容器；重新 package 后 docker compose restart backend 生效
+      # jar 以只读方式挂进容器；重新打包后 docker compose restart backend 生效
       - ./backend/target/app.jar:/app/app.jar:ro
     ports:
-      - "8080:8080"
+      - "${BACKEND_PORT:-8080}:8080"
     extra_hosts:
       # Linux 上让 host.docker.internal 指向宿主机网关（Windows / macOS 原生支持）
       - "host.docker.internal:host-gateway"
+    depends_on:
+      milvus:
+        condition: service_healthy
     restart: unless-stopped
+    networks:
+      - rag-net
 
   frontend:
+    profiles: ["app"]
     image: nginx:1.27-alpine
     container_name: rag-frontend
     volumes:
@@ -48,7 +151,59 @@ services:
       - ./frontend/dist:/usr/share/nginx/html:ro
       - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "8081:80"
+      - "${FRONTEND_PORT:-8081}:80"
     depends_on:
       - backend
     restart: unless-stopped
+    networks:
+      - rag-net
+
+  # ==================== 打包（--profile build 时才启动，产物写回源码目录） ====================
+
+  backend-build:
+    profiles: ["build"]
+    image: maven:3.9-eclipse-temurin-17
+    working_dir: /workspace
+    volumes:
+      # 源码目录同时是输出目录：package 后 target/app.jar 落在宿主机
+      - ./backend:/workspace
+      # Maven 本地仓库缓存（首次会下载全部依赖，较慢）
+      - m2-repo:/root/.m2
+    command: ["mvn", "-B", "-DskipTests", "package"]
+    restart: "no"
+
+  frontend-build:
+    profiles: ["build"]
+    image: node:22-bookworm-slim
+    working_dir: /workspace
+    environment:
+      # pnpm 全局 store 指向命名卷，避免每次重新下载
+      npm_config_store_dir: /pnpm-store
+      # 根目录 .env 的变量在构建期不需要，构建产物是纯静态资源
+    volumes:
+      - ./frontend:/workspace
+      - pnpm-store:/pnpm-store
+    command:
+      - sh
+      - -c
+      # pnpm 版本与 pnpm-lock.yaml 保持一致，保证 --frozen-lockfile 可复现
+      - npm i -g pnpm@11.25.0 && pnpm install --frozen-lockfile && pnpm build
+    restart: "no"
+
+volumes:
+  # 显式指定卷名，与此前独立部署时创建的卷名保持一致，升级不丢已有数据
+  etcd_data:
+    name: milvus_etcd_data
+  minio_data:
+    name: milvus_minio_data
+  milvus_data:
+    name: milvus_milvus_data
+  # 构建缓存沿用旧卷名，避免重新下载依赖
+  m2-repo:
+    name: rag-build_m2-repo
+  pnpm-store:
+    name: rag-build_pnpm-store
+
+networks:
+  rag-net:
+    driver: bridge

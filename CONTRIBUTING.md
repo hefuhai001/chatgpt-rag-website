@@ -12,23 +12,25 @@
 | Node | `^22.18.0 \|\| >=24.12.0` | 前端（见 `frontend/package.json` 的 engines） |
 | pnpm | 11.x（当前锁文件由 11.25.0 生成） | 前端包管理，**不要用 npm/yarn** |
 | MySQL | 8+ | 本地 3306 |
-| Docker | 任意近期版本 + Compose v2.24+ | 跑 Milvus、容器部署 |
+| Docker | 任意近期版本 + Compose v2 | 跑 Milvus、容器部署 |
 
 ## 2. 首次启动
 
 ```bash
-# Milvus
-cd milvus && docker network create webnet 2>/dev/null; docker compose up -d
+# 配置（全项目唯一一份 .env，在仓库根目录）
+cp .env.example .env      # Windows: copy .env.example .env
 
-# 后端（密钥先复制模板）
-cd ../backend && cp .env.example .env      # Windows: copy .env.example .env
-mvn spring-boot:run
+# 依赖（只起 Milvus 等基础设施）
+docker compose up -d
+
+# 后端（自动读取 ../.env）
+cd backend && mvn spring-boot:run
 
 # 前端
 cd ../frontend && pnpm install && pnpm dev
 ```
 
-`.env` 必须填 `DEEPSEEK_API_KEY` 与 `EMBEDDING_API_KEY`，否则启动即报错（这是故意的快速失败）。
+根目录 `.env` 必须填 `DEEPSEEK_API_KEY` 与 `EMBEDDING_API_KEY`，否则启动即报错（这是故意的快速失败）。
 
 ## 3. 常用命令
 
@@ -57,9 +59,11 @@ cd ../frontend && pnpm install && pnpm dev
 
 | 命令 | 作用 |
 | ---- | ---- |
-| `docker compose up -d` | 挂载运行前后端（8081） |
-| `docker compose -f docker-compose.build.yml run --rm backend-build` | 容器内打包后端 |
-| `docker compose -f docker-compose.build.yml run --rm frontend-build` | 容器内打包前端 |
+| `docker compose up -d` | 只起基础设施（Milvus 等），开发用 |
+| `docker compose --profile app up -d` | 挂载运行前后端（8081） |
+| `docker compose --profile build run --rm backend-build` | 容器内打包后端 |
+| `docker compose --profile build run --rm frontend-build` | 容器内打包前端 |
+| `make dev` / `make up` / `make build` | 以上命令的简写（Linux / macOS / WSL） |
 
 ## 4. 代码约定
 
@@ -130,7 +134,7 @@ chore(compose): 增加服务器构建用 compose 文件
 | 改动 | 需要同步 |
 | ---- | -------- |
 | 新增/修改接口、SSE 事件 | `docs/ARCHITECTURE.md` 事件表、`backend/README.md` API 表、`frontend/src/api/` |
-| 新增配置项 / 环境变量 | `application.yml`、`backend/.env.example`、`backend/README.md` 配置表、`docs/DEPLOYMENT.md` 变量表 |
+| 新增配置项 / 环境变量 | `application.yml`、根目录 `.env.example`、`backend/README.md` 配置表、`docs/DEPLOYMENT.md` 变量表 |
 | 用例数量变化 | 根 `README.md` 测试段、`backend/README.md` 测试段（前端 README 不写数字） |
 | 端口 / 部署方式变化 | 根 `README.md` 端口表、`docs/DEPLOYMENT.md` |
 | 检索参数默认值变化 | `application.yml`、`docs/RAG-TUNING.md`、`docs/DEPLOYMENT.md` |
@@ -138,7 +142,7 @@ chore(compose): 增加服务器构建用 compose 文件
 
 ## 9. 安全与红线
 
-- **绝不提交 `backend/.env`**，也不要把真实 Key 贴进 issue / PR / 截图
+- **绝不提交根目录 `.env`**，也不要把真实 Key 贴进 issue / PR / 截图
 - 日志不要打印用户问题原文、文档内容、密钥（调试完记得删）
 - 不要把 `spring.jpa.hibernate.ddl-auto` 改成 `update`，建表统一由 `db/schema.sql` 管理
 - **不要删除 MinIO 的 `a-bucket`**，那是 Milvus 的持久化数据，删了等于清库

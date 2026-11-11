@@ -21,7 +21,6 @@ Spring Boot 服务，对外只提供 `/api/**` 接口：文档解析入库、RAG
 ```
 backend/
 ├── pom.xml
-├── .env / .env.example                      # 密钥与数据源配置（.env 已 gitignore）
 └── src/
     ├── main/java/cn/pottercoding/
     │   ├── RagDemoApplication.java
@@ -41,7 +40,8 @@ backend/
 
 ## 配置
 
-配置集中在 **`backend/.env`**（参考 `.env.example`），`application.yml` 里不含任何密钥，可安全提交。
+配置集中在 **仓库根目录的 `.env`**（全项目唯一一份，模板 `.env.example`），`application.yml` 里不含任何密钥，可安全提交。
+本地开发与 Docker 部署读的是同一个文件。
 
 ```dotenv
 # 对话模型（DeepSeek）
@@ -55,8 +55,10 @@ EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 EMBEDDING_MODEL=text-embedding-v4
 EMBEDDING_DIMENSIONS=1024
 
-# MySQL
-MYSQL_URL=jdbc:mysql://localhost:3306/db_chatgpt_rag?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+# MySQL（主机名不用改：本地开发 localhost，容器内由 compose 覆盖）
+MYSQL_HOST=localhost
+MYSQL_PORT=3306
+MYSQL_DATABASE=db_chatgpt_rag
 MYSQL_USERNAME=root
 MYSQL_PASSWORD=your-password
 ```
@@ -74,18 +76,24 @@ MYSQL_PASSWORD=your-password
 | `rag.chunk-overlap-ratio` | `RAG_CHUNK_OVERLAP_RATIO` | `0.12`：相邻块重叠比例，建议 0.10~0.15 |
 | `milvus.search-top-k` | `MILVUS_SEARCH_TOP_K` | `5`：每次问答最多检索多少个片段 |
 | `milvus.search-score-threshold` | `MILVUS_SEARCH_SCORE_THRESHOLD` | `0.5`：COSINE 相似度下限，低于该值不算引用、也不进 Prompt；设 `0` 关闭过滤 |
-| `spring.datasource.*` | `MYSQL_URL` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `db_chatgpt_rag` 库，自动创建 |
+| `spring.datasource.*` | `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 本地 `db_chatgpt_rag` 库，自动创建；`MYSQL_URL` 可整串覆盖 |
+| `spring.datasource.url` | `MYSQL_URL` | 可选，配置后优先于上面几个分项变量 |
+| `server.port` | — | 固定 8080（容器对外端口由 `.env` 的 `BACKEND_PORT` 决定） |
 
-> `.env` 通过 `spring.config.import: optional:file:.env[.properties]` 导入，路径相对于**启动目录**，
-> 因此请在 `backend/` 下执行 Maven 命令。
+> `.env` 通过 `spring.config.import: optional:file:../.env[.properties]` 导入，路径相对于**启动目录**，
+> 所以在 `backend/` 下执行 Maven 命令即可自动读到仓库根目录的 `.env`。
 
 ## 启动
 
 ```bash
-cd backend
-# 1. 准备配置
+# 1. 准备配置（只需要一次，之后改配置也只改这个文件）
 cp .env.example .env        # Windows: copy .env.example .env
-# 2. 启动（需先启动 Milvus 与 MySQL）
+
+# 2. 启动 Milvus 等依赖（在仓库根目录）
+docker compose up -d
+
+# 3. 启动后端
+cd backend
 mvn spring-boot:run
 ```
 
@@ -101,15 +109,15 @@ mvn -DskipTests package      # 产物固定为 target/app.jar（finalName=app + 
 java -jar target/app.jar     # 本地直接运行 fat jar
 ```
 
-服务器上没有 Maven 时，可用仓库根目录的 `docker-compose.build.yml` 在容器内打包：
+服务器上没有 Maven 时，用仓库根目录的 compose 在容器内打包（在根目录执行）：
 
 ```bash
-docker compose -f docker-compose.build.yml run --rm backend-build   # → backend/target/app.jar
+docker compose --profile build run --rm backend-build   # → backend/target/app.jar
 ```
 
-容器方式由仓库根目录的 `docker-compose.yml` 负责：`eclipse-temurin:17-jre` 镜像以只读方式挂载
-`backend/target/app.jar` 到 `/app/app.jar`，并用 `MILVUS_URI` / `MILVUS_TOKEN` 覆盖 `application.yml` 中的地址
-（容器内通过 `host.docker.internal` 访问宿主机的 MySQL 与 Milvus）。
+容器运行同样由根目录的 `docker-compose.yml` 负责（`--profile app`）：`eclipse-temurin:17-jre` 镜像以只读方式挂载
+`backend/target/app.jar` 到 `/app/app.jar`，配置全部来自根目录 `.env`；容器内 `MYSQL_HOST` 被覆盖为
+`host.docker.internal`（MySQL 在宿主机），`MILVUS_URI` 覆盖为 `http://milvus:19530`（同一 compose 网络的服务名）。
 
 ## API
 
@@ -228,7 +236,7 @@ mvn test       # 69 个用例，不依赖 Milvus / MySQL / API Key
 
 ### 上传/问答返回 500，日志里有 `Invocation of init method failed`（milvusUtil）
 
-Milvus 挂了或 MinIO 的桶被删除，见 `../milvus/README.md` 的「不要删除 a-bucket」。
+Milvus 挂了或 MinIO 的桶被删除，见 `../docs/MILVUS.md` 的「不要删除 a-bucket」。
 
 ### 向量化 400：`Access denied ... account is in good standing`
 

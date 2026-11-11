@@ -174,15 +174,15 @@ server {
 仓库根目录的 `docker-compose.yml` 用 `nginx:1.27-alpine` 直接挂载 `frontend/dist` 与 `frontend/nginx.conf`：
 
 ```bash
-pnpm build                 # 先产出 dist/
-cd .. && docker compose up -d
-# http://localhost:8081
+pnpm build                              # 先产出 dist/
+cd .. && docker compose --profile app up -d
+# http://localhost:8081（端口取根目录 .env 的 FRONTEND_PORT）
 ```
 
-服务器上没有 Node 时，可在容器里打包（无需安装 Node / pnpm）：
+服务器上没有 Node 时，可在容器里打包（无需安装 Node / pnpm，在仓库根目录执行）：
 
 ```bash
-docker compose -f docker-compose.build.yml run --rm frontend-build   # → frontend/dist
+docker compose --profile build run --rm frontend-build   # → frontend/dist
 ```
 
 `frontend/nginx.conf` 已包含：SPA 回退、`/assets/` 长缓存、`/api/` 反代到 `backend:8080`、

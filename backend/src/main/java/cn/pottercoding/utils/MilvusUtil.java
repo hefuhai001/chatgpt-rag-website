@@ -78,7 +78,7 @@ public class MilvusUtil {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException("无法连接 Milvus（uri=" + uri
-                    + "）。请先启动向量库（milvus/docker-compose.yml），或检查环境变量 MILVUS_URI / MILVUS_TOKEN。"
+                    + "）。请先在仓库根目录执行 docker compose up -d 启动向量库，或检查 .env 中的 MILVUS_URI / MILVUS_TOKEN。"
                     + "原始错误：" + e.getMessage(), e);
         }
     }

@@ -1,6 +1,7 @@
-# Milvus 向量库（milvus）
+# Milvus 向量库（MILVUS）
 
-本目录用 Docker Compose 部署 Milvus 单机版，供后端 `../backend` 使用。
+Milvus 单机版（etcd + MinIO + Milvus + Attu）的编排已并入**仓库根目录的 `docker-compose.yml`**，
+本文说明服务组成、凭据、数据卷与故障恢复，不再有独立的 compose 与 `.env`。
 
 ## 服务组成
 
@@ -11,16 +12,33 @@
 | `milvus-standalone` | `milvusdb/milvus:v2.5.4` | 19530（gRPC）/ 9091（健康检查） | Milvus 本体 |
 | `milvus-attu` | `zilliz/attu:v2.5.10` | 8000 | Web 可视化管理 |
 
-默认凭据：MinIO `minioadmin / minioadmin`，Milvus `root:Milvus`。
+这四个服务没有 profile，属于默认启动项：`docker compose up -d` 就会拉起它们，
+应用服务（后端 / 前端）在 `app` profile 里，不会跟着启动。
+
+## 凭据
+
+凭据不写在 compose 文件里，统一来自**仓库根目录的 `.env`**：
+
+| 变量 | 说明 |
+| ---- | ---- |
+| `MINIO_ROOT_USER` | MinIO 用户名（>= 3 位） |
+| `MINIO_ROOT_PASSWORD` | MinIO 密码（>= 8 位） |
+| `MILVUS_TOKEN` | 后端连 Milvus 用的凭据，默认 `root:Milvus` |
+
+`milvus-standalone` 连接 MinIO 的 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY` 复用上面两个变量，
+所以只需在 `.env` 里维护一份，不会出现两边不一致导致的反复重启。
+
+**缺失变量时 `docker compose` 会直接报错退出**，不会退化成弱口令。
 
 ## 启动 / 停止
 
+在**仓库根目录**执行：
+
 ```bash
-cd milvus
-docker compose up -d          # 启动
-docker compose ps             # 查看状态，milvus-standalone 应为 Up (healthy)
-docker compose down           # 停止（保留数据卷）
-docker compose down -v        # 停止并删除数据卷（清空所有向量数据）
+docker compose up -d              # 启动 Milvus（开发时只需要这一步）
+docker compose ps                 # milvus-standalone 应为 Up (healthy)
+docker compose down               # 停止（保留数据卷）
+docker compose down -v            # 停止并删除数据卷（清空所有向量数据）
 ```
 
 健康检查：
@@ -43,7 +61,9 @@ wsl docker compose up -d
 | `milvus_minio_data` | `/minio_data` | Milvus 数据文件（binlog / insert log / 索引） |
 | `milvus_milvus_data` | `/var/lib/milvus` | Milvus 运行数据 |
 
-> **注意**：`milvus-standalone` 的卷必须挂到 `/var/lib/milvus`。写成
+卷名在 compose 里用 `name:` 显式固定，与此前单独部署时的卷名一致，因此合并编排不会丢数据。
+
+> **注意**：`milvus` 服务的卷必须挂到 `/var/lib/milvus`。写成
 > `milvus_data:/volumes/milvus:/var/lib/milvus` 这样的三段式会被 Docker 当作
 > `卷:目标:模式` 解析，导致数据实际写在容器可写层，容器重建即丢失。
 
@@ -66,7 +86,6 @@ panic: failed to write files/delta_log/... The specified bucket does not exist
 **恢复方式**（数据文件已丢失时）：
 
 ```bash
-cd milvus
 docker compose down -v        # 清掉残留的 etcd 元数据与空桶
 docker compose up -d          # 重新启动，Milvus 会自动重建 a-bucket 与 schema
 ```
@@ -83,7 +102,7 @@ docker exec milvus-minio ls /minio_data     # 应能看到 a-bucket
 
 ## 可视化
 
-- Attu：<http://localhost:8000>（连接 `milvus-standalone:19530`）
-- MinIO 控制台：<http://localhost:9001>（`minioadmin / minioadmin`）
+- Attu：<http://localhost:8000>（连接 `milvus:19530`）
+- MinIO 控制台：<http://localhost:9001>（用户名/密码见根目录 `.env`）
 
 Attu 中可查看 `pdf_rag_collection` 的字段（`id` / `text` / `source` / `vector`）与数据量。

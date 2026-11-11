@@ -27,7 +27,7 @@
 - **引用可溯源**：回答下方显示「参考 N 个知识片段」，展开可看来源文件名、COSINE 相似度与原文，N 为真实命中数
 - **会话历史**：首问自动建会话，侧边栏按时间倒序列出历史，点击回看完整对话与引用片段
 - **自动初始化**：启动时自动建 MySQL 表、自动创建/校验 Milvus 集合
-- **密钥外置**：所有密钥与数据源配置集中在 `backend/.env`，仓库内不含真实密钥
+- **配置集中**：所有密钥与数据源配置集中在根目录 `.env`（全项目唯一一份），仓库内不含真实密钥
 
 ---
 
@@ -38,10 +38,10 @@ chatgpt-rag-website/
 ├── backend/          # Spring Boot 3 后端：REST API + RAG 逻辑（详见 backend/README.md）
 ├── frontend/         # Vue 3 + Vite + TS 前端：登录、问答、文档管理（详见 frontend/README.md）
 │   └── nginx.conf    # 容器部署时的 Nginx 配置（SPA 回退 + /api 反代 + SSE 不缓冲）
-├── milvus/           # Milvus 单机部署（docker compose，详见 milvus/README.md）
-├── docker-compose.yml # 挂载运行前端 dist 与后端 jar（不构建镜像）
-├── docker-compose.build.yml # 在服务器上容器内打包 jar / dist（无需装 JDK / Node）
-├── docs/             # 架构 / 检索调优 / 部署文档 + images 截图
+├── docs/             # 架构 / 检索调优 / 部署 / Milvus 运维文档 + images 截图
+├── docker-compose.yml # 唯一编排：基础设施 + 应用 + 打包，靠 profile 区分
+├── Makefile          # 一键命令：make dev / make up / make build / make down
+├── .env.example      # 唯一配置模板，复制成 .env 后填密钥
 ├── CONTRIBUTING.md   # 开发约定、提交规范、PR 自查清单
 ├── .gitignore
 └── README.md         # 本文件
@@ -53,11 +53,11 @@ chatgpt-rag-website/
 | ---- | ---- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块分层、上传与流式问答时序、SSE 事件协议、存储职责、设计取舍与已知边界 |
 | [docs/RAG-TUNING.md](docs/RAG-TUNING.md) | 分块/维度/topK/相似度阈值调优，召回评估方法与常见问题 |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 三种运行方式、环境变量矩阵、反向代理与 SSE、备份、上线检查与排错 |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 开发 / 上线 / 打包三种动作、环境变量矩阵、反向代理与 SSE、备份、上线检查与排错 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 环境与命令、代码约定、测试要求、提交规范、文档同步清单、安全红线 |
 | [backend/README.md](backend/README.md) | 后端接口、配置、数据库与 Milvus 结构 |
 | [frontend/README.md](frontend/README.md) | 前端结构、样式约定、SSE 与引用展示、测试 |
-| [milvus/README.md](milvus/README.md) | Milvus 单机部署与数据卷说明 |
+| [docs/MILVUS.md](docs/MILVUS.md) | Milvus 服务组成、凭据、数据卷与故障恢复 |
 
 三部分相互独立，各自可单独构建/部署，通过 HTTP 接口协作：
 
@@ -93,22 +93,24 @@ frontend (5173)  ──/api──▶  backend (8080)  ──▶  Milvus (19530)
 3. **MySQL 8+**（本地 3306，库不存在会自动创建）
 4. **API Key**：DeepSeek（对话）、阿里云百炼（向量化）
 
-### 第一步：启动 Milvus
+### 第一步：配置并启动依赖
+
+全项目只有一个配置文件——根目录的 `.env`，本地开发与容器部署都用它：
 
 ```bash
-cd milvus
-docker compose up -d
+cp .env.example .env      # Windows: copy .env.example .env
+# 填入 MYSQL_PASSWORD、DEEPSEEK_API_KEY、EMBEDDING_API_KEY、MINIO_ROOT_PASSWORD
+
+docker compose up -d      # 只启动 etcd / MinIO / Milvus / Attu（应用有 profile，不会启动）
 ```
 
-详见 [milvus/README.md](milvus/README.md)（含健康检查、数据卷说明、故障恢复）。
+详见 [docs/MILVUS.md](docs/MILVUS.md)（含凭据、健康检查、数据卷说明、故障恢复）。
 
 ### 第二步：启动后端
 
 ```bash
 cd backend
-cp .env.example .env      # Windows: copy .env.example .env
-# 填入 DEEPSEEK_API_KEY / EMBEDDING_API_KEY / MYSQL_PASSWORD
-mvn spring-boot:run
+mvn spring-boot:run       # 自动读取 ../.env，无需再复制模板
 ```
 
 接口文档：<http://localhost:8080/doc.html>。详见 [backend/README.md](backend/README.md)。
@@ -126,52 +128,49 @@ pnpm dev
 
 ---
 
-## Docker Compose 部署（挂载运行）
+## Docker 部署（开发不冲突，一键上线）
 
-不构建业务镜像：后端挂载 `backend/target/app.jar`，前端挂载 `frontend/dist`。
+只有**一个** `docker-compose.yml`，靠 profile 区分三种动作，开发与上线互不影响：
+
+| 动作 | 命令 | 启动的服务 |
+| ---- | ---- | ---------- |
+| 开发 | `docker compose up -d` | etcd / MinIO / Milvus / Attu，前后端本地跑 |
+| 上线 | `docker compose --profile app up -d` | 上面四个 + 后端 + Nginx 前端 |
+| 打包 | `docker compose --profile build run --rm backend-build`<br>`docker compose --profile build run --rm frontend-build` | 只跑构建容器 |
+
+WSL / Linux 上还可以用 Makefile：`make dev`、`make up`、`make build`、`make down`。
+
+一键上线：
 
 ```bash
-# 1. 先准备产物
-cd backend && mvn -DskipTests package           # → backend/target/app.jar
-cd ../frontend && pnpm install && pnpm build    # → frontend/dist
-
-# 2. 启动依赖（MySQL 需在宿主机 3306 运行）
-cd ../milvus && docker compose up -d
-
-# 3. 启动前后端
-cd .. && docker compose up -d
+make build                 # 或两条 run --rm 命令，产出 jar 与 dist
+make up                    # 或 docker compose --profile app up -d
 ```
 
 访问 <http://localhost:8081>；后端接口仍可直接访问 <http://localhost:8080>。
 
 | 服务 | 镜像 | 挂载 | 端口 |
 | ---- | ---- | ---- | ---- |
-| backend | `eclipse-temurin:17-jre` | `backend/target/app.jar` → `/app/app.jar`（只读） | 8080 |
-| frontend | `nginx:1.27-alpine` | `frontend/dist` → `/usr/share/nginx/html`（只读）<br>`frontend/nginx.conf` → `/etc/nginx/conf.d/default.conf`（只读） | 8081 |
+| backend | `eclipse-temurin:17-jre` | `backend/target/app.jar` → `/app/app.jar`（只读） | `${BACKEND_PORT}`（默认 8080） |
+| frontend | `nginx:1.27-alpine` | `frontend/dist` → `/usr/share/nginx/html`（只读）<br>`frontend/nginx.conf` → `/etc/nginx/conf.d/default.conf`（只读） | `${FRONTEND_PORT}`（默认 8081） |
 
 说明：
 
-- 密钥通过 `env_file: backend/.env` 注入（文件缺失也能启动）；容器内的 `MYSQL_URL` / `MILVUS_URI` 被覆盖为 `host.docker.internal`，指向宿主机上的 MySQL 与 Milvus
+- 配置全部来自根目录 `.env`（`env_file: ./.env`）；容器内 `MYSQL_HOST` 被覆盖为 `host.docker.internal`（MySQL 在宿主机），`MILVUS_URI` 被覆盖为 `http://milvus:19530`（同一 compose 网络的服务名）
 - `pom.xml` 配置了 `finalName=app` 与 `spring-boot-maven-plugin`，因此产物固定为 `backend/target/app.jar`（可执行 fat jar）
-- 改完代码：重新 `package` / `build` 后执行 `docker compose restart backend`，前端静态资源无需重启容器（Nginx 直接读挂载目录）
+- 改完代码：重新打包后 `docker compose --profile app up -d --force-recreate backend`；前端静态资源无需重建容器（Nginx 直接读挂载目录）
 - 首次启动前务必先生成 `frontend/dist` 与 `backend/target/app.jar`，否则 Docker 会把不存在的路径创建成空目录，导致容器启动失败
 - `frontend/nginx.conf` 已为 SSE 关闭 `proxy_buffering`，并设置 300s 超时与 60m 上传上限
-- 需要 Docker Compose **v2.24+**（用到了 `env_file.required` 语法），`docker compose version` 可查看版本
+- 所有容器在 compose 自建的 `rag-net` 网络里，不需要手动 `docker network create`
 
-### 服务器上打包产物（docker-compose.build.yml）
+### 服务器上打包产物（只需 Docker）
 
 服务器不需要安装 JDK / Maven / Node / pnpm，用官方工具镜像在容器里打包，产物写回源码目录：
 
 ```bash
-# 分别构建
-docker compose -f docker-compose.build.yml run --rm backend-build
-docker compose -f docker-compose.build.yml run --rm frontend-build
-
-# 或一次构建前后端（并行，完成后自动退出）
-docker compose -f docker-compose.build.yml up --abort-on-container-exit
+docker compose --profile build run --rm backend-build    # → backend/target/app.jar
+docker compose --profile build run --rm frontend-build   # → frontend/dist
 ```
-
-产出：`backend/target/app.jar`、`frontend/dist`，随后即可 `docker compose up -d` 挂载运行。
 
 | 服务 | 镜像 | 挂载 | 命令 |
 | ---- | ---- | ---- | ---- |
@@ -189,11 +188,11 @@ docker compose -f docker-compose.build.yml up --abort-on-container-exit
 | 服务 | 端口 | 说明 |
 | ---- | ---- | ---- |
 | 前端 dev server | 5173 | `pnpm dev` |
-| 前端容器（Nginx） | 8081 | `docker compose up -d` 后访问 |
-| 后端 | 8080 | `mvn spring-boot:run`，接口文档 `/doc.html` |
-| MySQL | 3306 | 本地实例 |
+| 前端容器（Nginx） | 8081 | `docker compose --profile app up -d` 后访问，取 `.env` 的 `FRONTEND_PORT` |
+| 后端 | 8080 | `mvn spring-boot:run`，接口文档 `/doc.html`；容器端口取 `BACKEND_PORT` |
+| MySQL | 3306 | 宿主机实例 |
 | Milvus | 19530 / 9091 | gRPC / 健康检查 |
-| MinIO | 9000 / 9001 | API / 控制台（`minioadmin`） |
+| MinIO | 9000 / 9001 | API / 控制台（凭据见根目录 `.env`） |
 | Attu | 8000 | Milvus 可视化管理 |
 
 ---
@@ -218,7 +217,7 @@ cd frontend && pnpm test:e2e
 | 现象 | 原因与处理 |
 | ---- | ---------- |
 | `Access denied ... account is in good standing`（向量化 400） | 阿里云百炼账号欠费/未结清账单（`code: Arrearage`），与模型名无关，充值后重试 |
-| `Error creating bean with name 'milvusUtil': Invocation of init method failed` | Milvus 不可用，多数是 MinIO 的 `a-bucket` 被删除，见 [milvus/README.md](milvus/README.md) |
+| `Error creating bean with name 'milvusUtil': Invocation of init method failed` | Milvus 不可用，多数是 MinIO 的 `a-bucket` 被删除，见 [docs/MILVUS.md](docs/MILVUS.md) |
 | 上传/问答返回 500，日志有 Jackson `NoSuchMethodError` | 不要显式锁定旧的 Jackson 版本，交给 Spring Boot 管理 |
 | 接口返回 XML 而非 JSON | 类路径存在 `jackson-dataformat-xml`，请求带上 `Accept: application/json` |
 | 前端页面空白 / 接口 404 | 确认后端已在 8080 启动，或检查 `frontend/vite.config.ts` 的代理目标 |
@@ -231,5 +230,6 @@ cd frontend && pnpm test:e2e
 
 ## 配置与密钥
 
-`backend/.env`（已被 `.gitignore` 忽略）存放 `DEEPSEEK_*`、`EMBEDDING_*`、`MYSQL_*` 等配置，
-模板见 `backend/.env.example`。请勿把真实密钥提交到仓库。
+根目录 `.env`（已被 `.gitignore` 忽略）是全项目唯一的配置文件，存放 `DEEPSEEK_*`、`EMBEDDING_*`、
+`MYSQL_*`、`MINIO_*`、`MILVUS_*` 以及端口等配置；模板见根目录 `.env.example`，请勿把真实密钥提交到仓库。
+本地开发、Docker 打包、线上运行都读这一份，改配置只需改它。
