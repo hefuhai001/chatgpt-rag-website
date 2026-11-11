@@ -4,7 +4,8 @@ import { defineStore } from 'pinia'
 import { listDocuments, type DocumentMeta } from '@/api/rag'
 
 /**
- * 知识库文档列表（侧边栏与文档管理页共用）
+ * 知识库文档只读列表（用户端只用于侧边栏统计）
+ * 上传 / 删除 / 清空属于后台操作，见 api/admin.ts
  */
 export const useDocumentsStore = defineStore('documents', () => {
   const documents = ref<DocumentMeta[]>([])

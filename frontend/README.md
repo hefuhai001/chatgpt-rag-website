@@ -6,7 +6,8 @@ RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` �
 - **智能问答**：输入问题 → 后端检索 Milvus + 大模型生成 → **SSE 流式逐字展示**答案；首条提问自动创建会话
 - **引用溯源**：回答下方「参考 N 个知识片段」可展开，查看来源文件名、COSINE 相似度与片段原文
 - **会话历史**：侧边栏列出历史会话，点击加载完整对话记录，支持删除会话
-- **文档管理**：拖拽/点击上传 PDF，展示入库文档列表，支持单篇删除与一键清空
+- **后台管理**（需 `ADMIN` 角色）：`/admin` 下三个面板——知识库文档（上传/删除/清空）、用户（启停/分配角色）、角色（新增/改名/删除）
+- **菜单按角色生成**：普通用户只看到「智能问答」，管理员额外看到「后台管理」
 
 ## 技术栈
 
@@ -14,7 +15,7 @@ RAG 知识库问答系统的前端工程，后端为同级目录 `../backend` �
 | ---- | ---- |
 | 框架 | Vue 3（`<script setup>` + TypeScript） |
 | 构建 | Vite 8 |
-| 路由 | Vue Router（`/login`、`/chat`、`/docs`，含登录守卫） |
+| 路由 | Vue Router（`/login`、`/chat`、`/admin`，含登录与管理员守卫） |
 | 状态 | Pinia（`auth`、`chat`、`documents`、`ui` 四个 store） |
 | 样式 | Tailwind CSS v4，通过 `@tailwindcss/vite` 插件接入 |
 | Markdown | `markdown-it` 渲染 + `DOMPurify` 净化（消息气泡，见 `src/utils/markdown.ts`） |
@@ -62,27 +63,32 @@ frontend/
     ├── main.ts                 # 挂载应用 + 注册 v-icon 指令
     ├── App.vue                 # 布局外壳：登录页整屏 / 其它页侧边栏 + 顶栏 + RouterView
     ├── assets/main.css         # Tailwind 入口 + @theme 主题变量
-    ├── router/index.ts         # /login、/chat、/docs + 登录守卫
+    ├── router/index.ts         # /login、/chat（用户端）、/admin（需 ADMIN 角色）
     ├── api/
-    │   ├── http.ts             # fetch 封装（JSON / 表单 / 纯文本 / SSE / DELETE，统一错误提示）
-    │   ├── rag.ts              # 文档接口 + streamChat（解析 SSE 事件）
+    │   ├── http.ts             # fetch 封装（JSON / 表单 / 纯文本 / SSE / PUT / DELETE，统一错误提示）
+    │   ├── rag.ts              # 文档只读列表 + streamChat（解析 SSE 事件）
     │   ├── users.ts            # 登录 / 注册 / 用户查询
-    │   └── sessions.ts         # 会话列表、消息记录、删除会话
+    │   ├── sessions.ts         # 会话列表、消息记录、删除会话
+    │   └── admin.ts            # 管理端：文档、用户、角色
     ├── stores/
-    │   ├── auth.ts             # 登录态（localStorage 持久化）
+    │   ├── auth.ts             # 登录态（localStorage 持久化）+ isAdmin
     │   ├── chat.ts             # 消息、当前会话、会话列表、发送（流式追加 + revision + refs 解析）
-    │   ├── documents.ts        # 文档列表、分块总数、加载状态
+    │   ├── documents.ts        # 文档只读列表、分块总数、加载状态
     │   └── ui.ts               # 移动端侧边栏抽屉开关
     ├── components/
-    │   ├── AppSidebar.vue      # 侧边栏（导航、会话历史、知识库统计、用户/退出）
+    │   ├── AppSidebar.vue      # 侧边栏（导航按角色动态生成、会话历史、知识库统计、用户/退出）
     │   ├── AppHeader.vue       # 顶栏（移动端菜单与退出、桌面端标题）
-    │   └── MarkdownMessage.vue # 消息气泡内的 Markdown 渲染（含用户/助手两套配色）
+    │   ├── MarkdownMessage.vue # 消息气泡内的 Markdown 渲染（含用户/助手两套配色）
+    │   └── admin/
+    │       ├── AdminDocumentsPanel.vue # 文档上传/列表/删除/清空
+    │       ├── AdminUsersPanel.vue     # 用户列表、启停、角色分配
+    │       └── AdminRolesPanel.vue     # 角色列表、新增、改名、删除
     ├── utils/
     │   └── markdown.ts         # markdown-it 配置 + DOMPurify 净化（外链新窗口）
     └── views/
         ├── LoginView.vue       # 登录 / 注册
         ├── ChatView.vue        # 问答页
-        └── DocsView.vue        # 文档管理页
+        └── AdminView.vue       # 后台管理（三个面板切换）
 ```
 
 ## 样式约定（Tailwind v4）
@@ -235,7 +241,8 @@ pnpm format       # oxfmt 格式化 src/
   `POST /api/rag/chat/stream`（SSE）带上 `sessionId`，用户身份由令牌决定；后端在生成结束后把提问与完整回答写入 `chat_message`。
 - **历史**：点击侧边栏会话 → `GET /api/sessions/{id}/messages` 回填消息并展示可展开的「参考 N 个知识片段」；
   删除会话 → `DELETE /api/sessions/{id}`（后端外键级联删除消息记录）。后端会校验会话归属，访问他人会话返回 400。
-- **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/docs`，已登录访问 `/login` 会跳回 `/chat`。
+- **路由守卫**：`router.beforeEach` 拦截未登录访问 `/chat`、`/admin`；`/admin` 还要求 `auth.isAdmin`，
+  否则回落到 `/chat`（后端 `AdminInterceptor` 同样会校验，前端守卫只是体验层）。已登录访问 `/login` 会跳到 `/chat`（管理员跳到 `/admin`）。
 
 > 会话与消息按登录用户归属，切换浏览器或清除 `localStorage` 后需要重新登录。
 

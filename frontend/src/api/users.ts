@@ -7,6 +7,8 @@ export interface UserProfile {
   enabled: boolean
   createdAt: string
   updatedAt: string
+  /** 角色编码列表，如 ['ADMIN']；旧缓存可能没有该字段 */
+  roles?: string[]
 }
 
 /** 登录 / 注册的返回：令牌 + 用户信息 */

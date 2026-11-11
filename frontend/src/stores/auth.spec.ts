@@ -26,6 +26,7 @@ const ALICE: UserProfile = {
   enabled: true,
   createdAt: '2026-11-08T22:57:55.360+08:00',
   updatedAt: '2026-11-08T22:57:55.360+08:00',
+  roles: ['USER'],
 }
 
 function authResult(profile: UserProfile = ALICE): AuthResult {
@@ -105,6 +106,33 @@ describe('stores/auth', () => {
 
     expect(registerApi).toHaveBeenCalledWith('alice', '123456', '爱丽丝')
     expect(auth.user?.id).toBe('u-1')
+  })
+
+  it('普通用户不是管理员', async () => {
+    vi.mocked(loginApi).mockResolvedValue(authResult())
+    const auth = useAuthStore()
+
+    await auth.signIn('alice', '123456')
+
+    expect(auth.isAdmin).toBe(false)
+  })
+
+  it('角色含 ADMIN 时 isAdmin 为真', async () => {
+    vi.mocked(loginApi).mockResolvedValue(authResult({ ...ALICE, roles: ['ADMIN', 'USER'] }))
+    const auth = useAuthStore()
+
+    await auth.signIn('alice', '123456')
+
+    expect(auth.isAdmin).toBe(true)
+  })
+
+  it('旧缓存没有 roles 字段时按非管理员处理', () => {
+    const legacy: UserProfile = { ...ALICE }
+    delete legacy.roles
+    localStorage.setItem('rag.token', 'token-u-1')
+    localStorage.setItem('rag.user', JSON.stringify(legacy))
+
+    expect(useAuthStore().isAdmin).toBe(false)
   })
 
   it('昵称为空时 displayName 回退到用户名', async () => {

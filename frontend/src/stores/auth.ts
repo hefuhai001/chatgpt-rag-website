@@ -39,6 +39,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => user.value !== null)
   const displayName = computed(() => user.value?.nickname || user.value?.username || '')
+  /** 是否具备后台权限（角色由后端下发，旧缓存没有 roles 时按无权限处理） */
+  const isAdmin = computed(() => user.value?.roles?.includes('ADMIN') ?? false)
 
   function persist(result: AuthResult) {
     setAuthToken(result.token)
@@ -90,5 +92,5 @@ export const useAuthStore = defineStore('auth', () => {
     void revoke
   }
 
-  return { user, loading, isLoggedIn, displayName, signIn, signUp, refresh, signOut }
+  return { user, loading, isLoggedIn, isAdmin, displayName, signIn, signUp, refresh, signOut }
 })

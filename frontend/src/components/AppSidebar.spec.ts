@@ -44,7 +44,7 @@ const SESSIONS: ChatSession[] = [
   },
 ]
 
-function mountSidebar() {
+function mountSidebar(roles: string[] = ['USER']) {
   const pinia = createPinia()
   setActivePinia(pinia)
 
@@ -55,6 +55,7 @@ function mountSidebar() {
     enabled: true,
     createdAt: '',
     updatedAt: '',
+    roles,
   }
   const chat = useChatStore()
   chat.sessions = [...SESSIONS]
@@ -96,6 +97,19 @@ describe('AppSidebar', () => {
     expect(wrapper.text()).toContain('爱丽丝')
     expect(wrapper.text()).toContain('@alice')
     expect(wrapper.text()).toContain('1 篇 / 36 分块')
+  })
+
+  it('普通用户看不到后台入口', () => {
+    const wrapper = mountSidebar(['USER'])
+
+    expect(wrapper.text()).toContain('智能问答')
+    expect(wrapper.text()).not.toContain('后台管理')
+  })
+
+  it('管理员可见后台入口', () => {
+    const wrapper = mountSidebar(['ADMIN'])
+
+    expect(wrapper.text()).toContain('后台管理')
   })
 
   it('按顺序渲染会话历史及消息数', () => {

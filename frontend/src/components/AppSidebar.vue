@@ -14,10 +14,17 @@ const chat = useChatStore()
 const documents = useDocumentsStore()
 const ui = useUiStore()
 
-const tabs = [
-  { key: 'chat', to: '/chat', icon: 'message-square', label: '智能问答' },
-  { key: 'docs', to: '/docs', icon: 'folder-open', label: '文档管理' },
-]
+/**
+ * 用户端只有「智能问答」；管理员额外看到「后台管理」入口。
+ * 文档上传 / 删除属于后台操作，不再出现在用户端菜单里。
+ */
+const tabs = computed(() => {
+  const items = [{ key: 'chat', to: '/chat', icon: 'message-square', label: '智能问答' }]
+  if (auth.isAdmin) {
+    items.push({ key: 'admin', to: '/admin', icon: 'settings', label: '后台管理' })
+  }
+  return items
+})
 
 const initial = computed(() => (auth.displayName || '?').slice(0, 1).toUpperCase())
 
