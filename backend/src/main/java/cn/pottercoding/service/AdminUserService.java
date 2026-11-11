@@ -35,10 +35,11 @@ public class AdminUserService {
 
     @Transactional(readOnly = true)
     public List<AdminUserView> list() {
-        // 一次查出所有用户-角色对，避免逐用户查询导致 N+1
+        // 一次查出所有用户-角色关联（@EntityGraph 已预取角色），避免逐用户查询导致 N+1
         Map<String, List<String>> rolesByUser = new HashMap<>();
-        for (Object[] pair : userRoleRepository.findAllUserRolePairs()) {
-            rolesByUser.computeIfAbsent((String) pair[0], key -> new ArrayList<>()).add((String) pair[1]);
+        for (UserRoleEntity link : userRoleRepository.findAll()) {
+            rolesByUser.computeIfAbsent(link.getId().getUserId(), key -> new ArrayList<>())
+                    .add(link.getRole().getCode());
         }
         return userRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt")).stream()
                 .map(user -> toView(user, rolesByUser.getOrDefault(user.getId(), List.of())))
@@ -85,9 +86,11 @@ public class AdminUserService {
             }
         }
 
-        userRoleRepository.deleteByUserId(userId);
+        userRoleRepository.deleteByIdUserId(userId);
+        // 先把删除落库，避免个别数据库上 Hibernate 把新行插到旧行删除之前（撞联合主键）
+        userRoleRepository.flush();
         userRoleRepository.saveAll(roles.stream()
-                .map(role -> new UserRoleEntity(userId, role.getId()))
+                .map(role -> new UserRoleEntity(userId, role))
                 .toList());
         return toView(user, normalized);
     }
@@ -98,12 +101,12 @@ public class AdminUserService {
      */
     @Transactional
     public void bootstrapAdminIfNeeded() {
-        if (userRoleRepository.countUsersByRoleCode(RoleService.ADMIN_CODE) > 0) {
+        if (userRoleRepository.countByRoleCode(RoleService.ADMIN_CODE) > 0) {
             return;
         }
         userRepository.findFirstByOrderByCreatedAtAsc().ifPresent(user -> {
             RoleEntity admin = roleService.requireByCode(RoleService.ADMIN_CODE);
-            userRoleRepository.save(new UserRoleEntity(user.getId(), admin.getId()));
+            userRoleRepository.save(new UserRoleEntity(user.getId(), admin));
             log.warn("系统未检测到管理员，已将最早注册的用户 [{}] 提升为管理员", user.getUsername());
         });
     }
@@ -112,7 +115,7 @@ public class AdminUserService {
      * 调用前已确认该用户是管理员，这里只需判断系统里管理员是否只剩他一个
      */
     private boolean isLastAdmin() {
-        return userRoleRepository.countUsersByRoleCode(RoleService.ADMIN_CODE) <= 1;
+        return userRoleRepository.countByRoleCode(RoleService.ADMIN_CODE) <= 1;
     }
 
     private UserEntity requireUser(String userId) {

@@ -68,7 +68,7 @@ public class UserService {
         // 系统里的第一个用户自动成为管理员，其余为普通用户
         String roleCode = userRepository.count() <= 1 ? RoleService.ADMIN_CODE : RoleService.USER_CODE;
         roleRepository.findByCode(roleCode).ifPresent((RoleEntity role) ->
-                userRoleRepository.save(new UserRoleEntity(saved.getId(), role.getId())));
+                userRoleRepository.save(new UserRoleEntity(saved.getId(), role)));
 
         return UserProfile.from(saved.toModel(), List.of(roleCode));
     }
@@ -87,15 +87,25 @@ public class UserService {
         if (!PASSWORD_ENCODER.matches(password, user.password())) {
             throw new IllegalArgumentException("用户名或密码错误");
         }
-        return UserProfile.from(user, userRoleRepository.findRoleCodesByUserId(user.id()));
+        return UserProfile.from(user, roleCodesOf(user.id()));
     }
 
     @Transactional(readOnly = true)
     public UserProfile get(String id) {
         return userRepository.findById(id)
                 .map(UserEntity::toModel)
-                .map(user -> UserProfile.from(user, userRoleRepository.findRoleCodesByUserId(user.id())))
+                .map(user -> UserProfile.from(user, roleCodesOf(user.id())))
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + id));
+    }
+
+    /**
+     * 用户的角色编码，按编码排序保证输出稳定
+     */
+    private List<String> roleCodesOf(String userId) {
+        return userRoleRepository.findAllByIdUserId(userId).stream()
+                .map(link -> link.getRole().getCode())
+                .sorted()
+                .toList();
     }
 
     /**

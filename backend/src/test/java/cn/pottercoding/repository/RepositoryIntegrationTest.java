@@ -130,15 +130,20 @@ class RepositoryIntegrationTest {
     @Test
     void role_userRole_queries() {
         userRepository.saveAndFlush(user("u-1", "alice"));
-        roleRepository.saveAndFlush(role("role-admin", "ADMIN"));
+        RoleEntity admin = roleRepository.saveAndFlush(role("role-admin", "ADMIN"));
         roleRepository.saveAndFlush(role("role-user", "USER"));
-        userRoleRepository.saveAndFlush(new UserRoleEntity("u-1", "role-admin"));
+        userRoleRepository.saveAndFlush(new UserRoleEntity("u-1", admin));
 
-        // 角色判定必须走计数，MySQL 下布尔表达式会返回数字导致类型转换异常
-        assertThat(userRoleRepository.countByUserIdAndRoleCode("u-1", "ADMIN")).isEqualTo(1);
-        assertThat(userRoleRepository.countByUserIdAndRoleCode("u-1", "USER")).isZero();
-        assertThat(userRoleRepository.countUsersByRoleCode("ADMIN")).isEqualTo(1);
-        assertThat(userRoleRepository.findRoleCodesByUserId("u-1")).containsExactly("ADMIN");
+        // 派生查询：exists / count / findBy 都通过 role 对象导航
+        assertThat(userRoleRepository.existsByIdUserIdAndRoleCode("u-1", "ADMIN")).isTrue();
+        assertThat(userRoleRepository.existsByIdUserIdAndRoleCode("u-1", "USER")).isFalse();
+        assertThat(userRoleRepository.countByRoleCode("ADMIN")).isEqualTo(1);
+        assertThat(userRoleRepository.countByIdRoleId("role-admin")).isEqualTo(1);
+        assertThat(userRoleRepository.countByIdRoleId("role-user")).isZero();
+
+        assertThat(userRoleRepository.findAllByIdUserId("u-1"))
+                .singleElement()
+                .satisfies(link -> assertThat(link.getRole().getCode()).isEqualTo("ADMIN"));
 
         assertThat(roleRepository.findByCode("ADMIN")).isPresent();
         assertThat(roleRepository.existsByCode("USER")).isTrue();
@@ -146,9 +151,28 @@ class RepositoryIntegrationTest {
                 .extracting(RoleEntity::getCode)
                 .containsExactly("ADMIN", "USER");
 
-        assertThat(userRoleRepository.findAllUserRolePairs()).hasSize(1);
-        assertThat(userRoleRepository.findAllUserRolePairs().get(0))
-                .containsExactly("u-1", "ADMIN");
+        assertThat(userRoleRepository.findAll())
+                .singleElement()
+                .satisfies(link -> {
+                    assertThat(link.getId().getUserId()).isEqualTo("u-1");
+                    assertThat(link.getRole().getCode()).isEqualTo("ADMIN");
+                });
+    }
+
+    @Test
+    void userRole_deleteThenRegrantSameRole() {
+        userRepository.saveAndFlush(user("u-1", "alice"));
+        RoleEntity admin = roleRepository.saveAndFlush(role("role-admin", "ADMIN"));
+        userRoleRepository.saveAndFlush(new UserRoleEntity("u-1", admin));
+
+        // 模拟 AdminUserService.assignRoles 的真实流程：删旧关联后立刻插同一角色，
+        // 中间不手动 flush，由事务提交时的刷新顺序决定是否撞联合主键
+        userRoleRepository.deleteByIdUserId("u-1");
+        userRoleRepository.save(new UserRoleEntity("u-1", admin));
+        userRoleRepository.flush();
+
+        assertThat(userRoleRepository.countByRoleCode("ADMIN")).isEqualTo(1);
+        assertThat(userRoleRepository.existsByIdUserIdAndRoleCode("u-1", "ADMIN")).isTrue();
     }
 
     private static RoleEntity role(String id, String code) {

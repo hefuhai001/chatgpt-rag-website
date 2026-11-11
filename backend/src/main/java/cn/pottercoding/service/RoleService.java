@@ -45,7 +45,7 @@ public class RoleService {
     @Transactional(readOnly = true)
     public List<RoleInfo> list() {
         return roleRepository.findAllByOrderByBuiltInDescCodeAsc().stream()
-                .map(role -> role.toModel((int) userRoleRepository.countByRoleId(role.getId())))
+                .map(role -> role.toModel((int) userRoleRepository.countByIdRoleId(role.getId())))
                 .toList();
     }
 
@@ -69,7 +69,7 @@ public class RoleService {
         RoleEntity role = requireRole(id);
         role.setName(requireText(name, "角色名称不能为空", NAME_MAX_LENGTH));
         role.setDescription(optionalText(description, DESCRIPTION_MAX_LENGTH));
-        return role.toModel((int) userRoleRepository.countByRoleId(role.getId()));
+        return role.toModel((int) userRoleRepository.countByIdRoleId(role.getId()));
     }
 
     @Transactional
@@ -78,7 +78,7 @@ public class RoleService {
         if (role.isBuiltIn()) {
             throw new IllegalArgumentException("内置角色不允许删除：" + role.getCode());
         }
-        long users = userRoleRepository.countByRoleId(id);
+        long users = userRoleRepository.countByIdRoleId(id);
         if (users > 0) {
             throw new IllegalArgumentException("该角色仍关联 " + users + " 个用户，请先解除关联");
         }
@@ -96,15 +96,21 @@ public class RoleService {
         return raw;
     }
 
+    /**
+     * 用户的角色编码，按编码排序保证输出稳定
+     */
     @Transactional(readOnly = true)
     public List<String> roleCodesOf(String userId) {
-        return userRoleRepository.findRoleCodesByUserId(userId);
+        return userRoleRepository.findAllByIdUserId(userId).stream()
+                .map(link -> link.getRole().getCode())
+                .sorted()
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public boolean isAdmin(String userId) {
         return userId != null && !userId.isBlank()
-                && userRoleRepository.countByUserIdAndRoleCode(userId, ADMIN_CODE) > 0;
+                && userRoleRepository.existsByIdUserIdAndRoleCode(userId, ADMIN_CODE);
     }
 
     /**
