@@ -121,25 +121,43 @@ docker compose --profile build run --rm backend-build   # → backend/target/app
 
 ## API
 
-除登录、注册外，所有 `/api/**` 接口都需要携带 `Authorization: Bearer <token>`，缺失或过期返回 401。
+接口按端分两层：
 
-| 方法 | 路径 | 说明 |
-| ---- | ---- | ---- |
-| `POST` | `/api/users/register` | 注册：`{"username","password","nickname"}`，返回 `{"token","user"}` |
-| `POST` | `/api/users/login` | 登录：`{"username","password"}`，返回 `{"token","user"}` |
-| `POST` | `/api/users/logout` | 退出登录，当前令牌立即失效 |
-| `GET` | `/api/users/me` | 当前登录用户信息（身份取自令牌） |
-| `POST` | `/api/sessions` | 新建会话：`{"title"}`（归属取自令牌） |
-| `GET` | `/api/sessions` | 当前登录用户的会话列表（按最后活跃时间倒序） |
-| `GET` | `/api/sessions/{id}/messages` | 会话内消息（时间正序），仅限本人会话 |
-| `DELETE` | `/api/sessions/{id}` | 删除会话（消息级联删除），仅限本人会话 |
-| `POST` | `/api/rag/documents` | 上传 PDF（`multipart/form-data`，字段名 `file`） |
-| `GET` | `/api/rag/documents` | 已入库文档列表 |
-| `DELETE` | `/api/rag/documents/{id}` | 删除文档及其全部分块 |
-| `DELETE` | `/api/rag/documents` | 清空知识库 |
-| `POST` | `/api/rag/chat/stream` | **流式问答（SSE，前端在用）**：`{"question","sessionId?"}` |
-| `POST` | `/api/rag/chat` | 非流式问答（兼容旧调用方），返回**纯文本**答案 |
-| `GET` | `/api/rag/import` | 按服务器本地路径导入 PDF（兼容旧用法） |
+- **用户端** `/api/users`、`/api/sessions`、`/api/rag`：登录即可访问（登录、注册除外），缺失或过期令牌返回 401
+- **管理端** `/api/admin/**`：在登录基础上还要求 `ADMIN` 角色，`AdminInterceptor` 校验失败返回 403
+
+| 方法 | 路径 | 端 | 说明 |
+| ---- | ---- | -- | ---- |
+| `POST` | `/api/users/register` | 用户 | 注册：`{"username","password","nickname"}`，返回 `{"token","user"}`；系统首个用户为管理员 |
+| `POST` | `/api/users/login` | 用户 | 登录：`{"username","password"}`，返回 `{"token","user"}`（`user.roles` 为角色编码） |
+| `POST` | `/api/users/logout` | 用户 | 退出登录，当前令牌立即失效 |
+| `GET` | `/api/users/me` | 用户 | 当前登录用户信息（身份取自令牌） |
+| `POST` | `/api/sessions` | 用户 | 新建会话：`{"title"}`（归属取自令牌） |
+| `GET` | `/api/sessions` | 用户 | 当前登录用户的会话列表（按最后活跃时间倒序） |
+| `GET` | `/api/sessions/{id}/messages` | 用户 | 会话内消息（时间正序），仅限本人会话 |
+| `DELETE` | `/api/sessions/{id}` | 用户 | 删除会话（消息级联删除），仅限本人会话 |
+| `GET` | `/api/rag/documents` | 用户 | 已入库文档列表（只读，侧边栏统计用） |
+| `POST` | `/api/rag/chat/stream` | 用户 | **流式问答（SSE，前端在用）**：`{"question","sessionId?"}` |
+| `POST` | `/api/rag/chat` | 用户 | 非流式问答（兼容旧调用方），返回**纯文本**答案 |
+| `GET` | `/api/admin/documents` | 管理 | 文档列表 |
+| `POST` | `/api/admin/documents` | 管理 | 上传 PDF（`multipart/form-data`，字段名 `file`） |
+| `DELETE` | `/api/admin/documents/{id}` | 管理 | 删除文档及其全部分块 |
+| `DELETE` | `/api/admin/documents` | 管理 | 清空知识库 |
+| `GET` | `/api/admin/users` | 管理 | 用户列表（含角色编码） |
+| `PUT` | `/api/admin/users/{id}/enabled` | 管理 | 启用/禁用：`{"enabled":true}` |
+| `PUT` | `/api/admin/users/{id}/roles` | 管理 | 全量覆盖角色：`{"roles":["ADMIN"]}` |
+| `GET` | `/api/admin/roles` | 管理 | 角色列表（含关联用户数） |
+| `POST` | `/api/admin/roles` | 管理 | 新建角色：`{"code","name","description"}` |
+| `PUT` | `/api/admin/roles/{id}` | 管理 | 修改名称与说明（编码不可改） |
+| `DELETE` | `/api/admin/roles/{id}` | 管理 | 删除自定义角色（内置角色与有用户关联的角色不可删） |
+
+> 原 `GET /api/rag/import?path=` 已移除：它允许按服务器本地路径读文件，属于任意文件读取风险。
+
+### 管理员从哪来
+
+1. 全新部署时，**第一个注册的用户自动获得 `ADMIN`**，其余注册用户是 `USER`；
+2. 从旧版本升级（已有用户但没有角色表数据）时，启动阶段 `AdminBootstrapRunner` 会把**最早注册的用户**提升为管理员，并打一条 WARN 日志；
+3. 之后可在后台「用户管理」里给其他人分配 `ADMIN`。系统会阻止禁用或降级最后一个管理员，避免把自己锁在门外。
 
 ### 流式问答协议（`POST /api/rag/chat/stream`）
 
@@ -196,6 +214,8 @@ curl -X POST http://localhost:8080/api/rag/chat \
 | -- | -------- | ---- |
 | `rag_document` | `id`、`file_name`、`chunk_count`、`size_bytes`、`uploaded_at` | 文档登记表（Milvus 无法枚举文档） |
 | `sys_user` | `id`、`username`（唯一）、`password`（BCrypt）、`nickname`、`enabled` | 用户表 |
+| `sys_role` | `id`、`code`（唯一，大写）、`name`、`description`、`built_in` | 角色表，内置 `ADMIN` / `USER`，由脚本幂等写入 |
+| `sys_user_role` | `user_id` + `role_id`（联合主键，双 FK 级联） | 用户角色关联表（多对多） |
 | `chat_session` | `id`、`user_id`（FK 级联）、`title`、`message_count`、`updated_at` | 会话表，标题取首个提问前 30 字 |
 | `chat_message` | `id`、`session_id`（FK 级联）、`user_id`、`role`、`content`、`refs` | 对话记录，`refs` 存检索片段 JSON |
 

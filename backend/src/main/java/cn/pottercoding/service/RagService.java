@@ -14,8 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileInputStream;
+
 import java.io.InputStream;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -50,19 +49,6 @@ public class RagService {
      */
     @Value("${rag.chunk-overlap-ratio:0.12}")
     private double chunkOverlapRatio = TextSplitterUtil.DEFAULT_OVERLAP_RATIO;
-
-    /**
-     * 按本地路径导入 PDF（兼容原有 /import 接口）
-     */
-    public DocumentMeta importPdfByPath(String pdfPath) throws Exception {
-        File file = new File(pdfPath);
-        if (!file.isFile()) {
-            throw new IllegalArgumentException("文件不存在：" + pdfPath);
-        }
-        try (InputStream in = new FileInputStream(file)) {
-            return importPdf(in, file.getName(), file.length());
-        }
-    }
 
     /**
      * 解析 PDF 输入流 -> 文本分块 -> 向量化 -> 存入 Milvus，并登记元数据。

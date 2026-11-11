@@ -1,19 +1,26 @@
 package cn.pottercoding.service;
 
+import cn.pottercoding.entity.RoleEntity;
 import cn.pottercoding.entity.UserEntity;
+import cn.pottercoding.entity.UserRoleEntity;
 import cn.pottercoding.model.SysUser;
 import cn.pottercoding.model.UserProfile;
+import cn.pottercoding.repository.RoleRepository;
 import cn.pottercoding.repository.UserRepository;
+import cn.pottercoding.repository.UserRoleRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * 用户注册 / 登录（演示用：不做 token 鉴权，登录成功直接返回用户信息）
+ * 用户注册 / 登录。
+ * <p>
+ * 注册时自动授予角色：系统里的第一个用户是管理员（ADMIN），其余为普通用户（USER）。
  */
 @Service
 @RequiredArgsConstructor
@@ -26,6 +33,10 @@ public class UserService {
     private static final int PASSWORD_MIN_LENGTH = 6;
 
     private final UserRepository userRepository;
+
+    private final RoleRepository roleRepository;
+
+    private final UserRoleRepository userRoleRepository;
 
     @Transactional
     public UserProfile register(String username, String rawPassword, String nickname) {
@@ -52,7 +63,14 @@ public class UserService {
                 null,
                 null);
         // saveAndFlush：让 @CreationTimestamp 生成的创建时间在返回前就回填到实体
-        return UserProfile.from(userRepository.saveAndFlush(UserEntity.from(user)).toModel());
+        UserEntity saved = userRepository.saveAndFlush(UserEntity.from(user));
+
+        // 系统里的第一个用户自动成为管理员，其余为普通用户
+        String roleCode = userRepository.count() <= 1 ? RoleService.ADMIN_CODE : RoleService.USER_CODE;
+        roleRepository.findByCode(roleCode).ifPresent((RoleEntity role) ->
+                userRoleRepository.save(new UserRoleEntity(saved.getId(), role.getId())));
+
+        return UserProfile.from(saved.toModel(), List.of(roleCode));
     }
 
     @Transactional(readOnly = true)
@@ -69,14 +87,14 @@ public class UserService {
         if (!PASSWORD_ENCODER.matches(password, user.password())) {
             throw new IllegalArgumentException("用户名或密码错误");
         }
-        return UserProfile.from(user);
+        return UserProfile.from(user, userRoleRepository.findRoleCodesByUserId(user.id()));
     }
 
     @Transactional(readOnly = true)
     public UserProfile get(String id) {
         return userRepository.findById(id)
                 .map(UserEntity::toModel)
-                .map(UserProfile::from)
+                .map(user -> UserProfile.from(user, userRoleRepository.findRoleCodesByUserId(user.id())))
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + id));
     }
 

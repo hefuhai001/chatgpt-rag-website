@@ -17,6 +17,22 @@
         <finalName>app</finalName>
         <plugins>
             <!-- 编译版本交给 spring-boot-starter-parent 的 java.version 统一管理 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- JDK 23 起 javac 不再隐式扫描 classpath 上的注解处理器，
+                         必须显式声明 Lombok，否则 @Slf4j / @Data 等不生效，报「找不到符号 log」。
+                         版本由 spring-boot-dependencies 统一管理。 -->
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
             <!-- 打成可执行 fat jar（java -jar target/app.jar 直接启动），供 Docker 挂载运行 -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -35,6 +51,10 @@
         <knife4j.version>4.5.0</knife4j.version>
         <!-- 与 Milvus SDK 传递引入的版本保持一致，避免升级 SDK 时静默换版本 -->
         <fastjson.version>1.2.83</fastjson.version>
+        <!-- 覆盖 Spring Boot 管理的 1.15.11：它最高只支持 JDK 24，
+             在 JDK 25 上 Mockito 会报 "Mockito cannot mock this class"。
+             1.17.x 才认识 JDK 25 的 class 文件版本，且 1.x 内部保持二进制兼容。 -->
+        <byte-buddy.version>1.17.8</byte-buddy.version>
     </properties>
 
     <dependencies>

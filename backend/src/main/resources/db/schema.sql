@@ -36,6 +36,49 @@ CREATE TABLE IF NOT EXISTS sys_user
   COLLATE = utf8mb4_general_ci COMMENT ='系统用户表';
 
 -- ---------------------------------------------------------------------------
+-- 角色表：ADMIN 可进入后台，USER 只能使用问答
+-- 内置角色由本脚本幂等写入，built_in=1 的角色不允许删除
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_role
+(
+    id          VARCHAR(64)  NOT NULL COMMENT '角色 ID（UUID 或内置固定值）',
+    code        VARCHAR(32)  NOT NULL COMMENT '角色编码（大写，如 ADMIN / USER）',
+    name        VARCHAR(64)  NOT NULL COMMENT '角色名称',
+    description VARCHAR(255) NOT NULL DEFAULT '' COMMENT '角色说明',
+    built_in    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 内置角色 / 0 自定义角色',
+    created_at  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    updated_at  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_sys_role_code (code)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='系统角色表';
+
+-- ---------------------------------------------------------------------------
+-- 用户-角色关联表（多对多）
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sys_user_role
+(
+    user_id    VARCHAR(64) NOT NULL COMMENT '用户 ID',
+    role_id    VARCHAR(64) NOT NULL COMMENT '角色 ID',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '授予时间',
+    PRIMARY KEY (user_id, role_id),
+    KEY idx_sys_user_role_role (role_id),
+    CONSTRAINT fk_sys_user_role_user FOREIGN KEY (user_id) REFERENCES sys_user (id) ON DELETE CASCADE,
+    CONSTRAINT fk_sys_user_role_role FOREIGN KEY (role_id) REFERENCES sys_role (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='用户角色关联表';
+
+-- 内置角色（幂等：重复执行只更新名称与说明，不改 ID）
+INSERT INTO sys_role (id, code, name, description, built_in)
+VALUES ('role-admin', 'ADMIN', '管理员', '可进入后台管理知识库文档、用户与角色', 1),
+       ('role-user', 'USER', '普通用户', '可使用知识库问答功能', 1)
+ON DUPLICATE KEY UPDATE name = VALUES(name),
+                        description = VALUES(description),
+                        built_in = VALUES(built_in);
+
+-- ---------------------------------------------------------------------------
 -- 会话表
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS chat_session

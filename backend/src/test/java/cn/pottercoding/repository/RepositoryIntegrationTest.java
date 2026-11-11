@@ -3,7 +3,9 @@ package cn.pottercoding.repository;
 import cn.pottercoding.entity.ChatMessageEntity;
 import cn.pottercoding.entity.ChatSessionEntity;
 import cn.pottercoding.entity.DocumentEntity;
+import cn.pottercoding.entity.RoleEntity;
 import cn.pottercoding.entity.UserEntity;
+import cn.pottercoding.entity.UserRoleEntity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -36,6 +38,12 @@ class RepositoryIntegrationTest {
 
     @Autowired
     private DocumentRepository documentRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private UserRoleRepository userRoleRepository;
 
     @Test
     void user_saveAndFindByUsername() {
@@ -117,6 +125,39 @@ class RepositoryIntegrationTest {
         documentRepository.deleteByFileName("manual.pdf");
 
         assertThat(documentRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    void role_userRole_queries() {
+        userRepository.saveAndFlush(user("u-1", "alice"));
+        roleRepository.saveAndFlush(role("role-admin", "ADMIN"));
+        roleRepository.saveAndFlush(role("role-user", "USER"));
+        userRoleRepository.saveAndFlush(new UserRoleEntity("u-1", "role-admin"));
+
+        // 角色判定必须走计数，MySQL 下布尔表达式会返回数字导致类型转换异常
+        assertThat(userRoleRepository.countByUserIdAndRoleCode("u-1", "ADMIN")).isEqualTo(1);
+        assertThat(userRoleRepository.countByUserIdAndRoleCode("u-1", "USER")).isZero();
+        assertThat(userRoleRepository.countUsersByRoleCode("ADMIN")).isEqualTo(1);
+        assertThat(userRoleRepository.findRoleCodesByUserId("u-1")).containsExactly("ADMIN");
+
+        assertThat(roleRepository.findByCode("ADMIN")).isPresent();
+        assertThat(roleRepository.existsByCode("USER")).isTrue();
+        assertThat(roleRepository.findAllByOrderByBuiltInDescCodeAsc())
+                .extracting(RoleEntity::getCode)
+                .containsExactly("ADMIN", "USER");
+
+        assertThat(userRoleRepository.findAllUserRolePairs()).hasSize(1);
+        assertThat(userRoleRepository.findAllUserRolePairs().get(0))
+                .containsExactly("u-1", "ADMIN");
+    }
+
+    private static RoleEntity role(String id, String code) {
+        RoleEntity entity = new RoleEntity();
+        entity.setId(id);
+        entity.setCode(code);
+        entity.setName(code);
+        entity.setBuiltIn(true);
+        return entity;
     }
 
     private static UserEntity user(String id, String username) {

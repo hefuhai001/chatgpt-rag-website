@@ -1,5 +1,6 @@
 package cn.pottercoding.config;
 
+import cn.pottercoding.auth.AdminInterceptor;
 import cn.pottercoding.auth.AuthInterceptor;
 import cn.pottercoding.auth.CurrentUserIdArgumentResolver;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,8 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
 
+    private final AdminInterceptor adminInterceptor;
+
     private final CurrentUserIdArgumentResolver currentUserIdArgumentResolver;
 
     /**
@@ -28,9 +31,11 @@ public class WebConfig implements WebMvcConfigurer {
     private final String[] allowedOrigins;
 
     public WebConfig(AuthInterceptor authInterceptor,
+                     AdminInterceptor adminInterceptor,
                      CurrentUserIdArgumentResolver currentUserIdArgumentResolver,
                      @Value("${app.cors.allowed-origins:}") String allowedOrigins) {
         this.authInterceptor = authInterceptor;
+        this.adminInterceptor = adminInterceptor;
         this.currentUserIdArgumentResolver = currentUserIdArgumentResolver;
         this.allowedOrigins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
@@ -54,13 +59,20 @@ public class WebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * 除登录、注册外的所有 /api 接口都要求携带有效令牌。
+     * 接口分两层：
+     * <ul>
+     *   <li>{@code /api/**}：都要求携带有效令牌（登录、注册除外）</li>
+     *   <li>{@code /api/admin/**}：在上面的基础上再要求 ADMIN 角色，拦截器顺序即注册顺序</li>
+     * </ul>
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/users/login", "/api/users/register");
+
+        registry.addInterceptor(adminInterceptor)
+                .addPathPatterns("/api/admin/**");
     }
 
     @Override

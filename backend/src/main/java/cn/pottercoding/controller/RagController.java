@@ -7,30 +7,23 @@ import cn.pottercoding.service.RagService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
- * 文档管理与问答接口。
+ * 用户端 - 知识库问答接口（只读文档列表 + 流式问答）。
+ * 文档上传 / 删除 / 清空在后台 {@code /api/admin/documents}。
  * 校验失败直接抛异常，由 GlobalExceptionHandler 统一转成 {"message": "..."}（SSE 流内异常除外）。
  */
 @RestController
@@ -53,56 +46,12 @@ public class RagController {
     }
 
     /**
-     * 兼容原有接口：按服务器本地路径导入 PDF
-     */
-    @GetMapping("/import")
-    public String importDocument(@RequestParam("path") String pdfPath) throws Exception {
-        DocumentMeta meta = ragService.importPdfByPath(pdfPath);
-        return "PDF初始化完成：" + meta.fileName() + "，共 " + meta.chunkCount() + " 个分块已存入Milvus！";
-    }
-
-    /**
-     * 浏览器上传 PDF 文档
-     */
-    @PostMapping("/documents")
-    public DocumentMeta uploadDocument(@RequestParam("file") MultipartFile file) throws Exception {
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("请选择要上传的文件");
-        }
-        String fileName = StringUtils.cleanPath(
-                Objects.requireNonNull(file.getOriginalFilename(), "文件名不能为空"));
-        if (!fileName.toLowerCase().endsWith(".pdf")) {
-            throw new IllegalArgumentException("仅支持 PDF 文件");
-        }
-        try (InputStream in = file.getInputStream()) {
-            return ragService.importPdf(in, fileName, file.getSize());
-        }
-    }
-
-    /**
-     * 已入库文档列表
+     * 已入库文档列表（只读）。
+     * 上传 / 删除 / 清空属于后台操作，见 {@code AdminDocumentController}（/api/admin/documents）。
      */
     @GetMapping("/documents")
     public List<DocumentMeta> listDocuments() {
         return ragService.listDocuments();
-    }
-
-    /**
-     * 删除单个文档
-     */
-    @DeleteMapping("/documents/{id}")
-    public ResponseEntity<Map<String, String>> deleteDocument(@PathVariable String id) {
-        ragService.deleteDocument(id);
-        return ResponseEntity.ok(Map.of("message", "已删除"));
-    }
-
-    /**
-     * 清空知识库
-     */
-    @DeleteMapping("/documents")
-    public ResponseEntity<Map<String, String>> clearDocuments() {
-        ragService.clearDocuments();
-        return ResponseEntity.ok(Map.of("message", "知识库已清空"));
     }
 
     /**
