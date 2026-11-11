@@ -30,13 +30,15 @@ backend（Spring Boot :8080）
 
 | 包 | 职责 | 关键类 |
 | -- | ---- | ------ |
-| `controller` | 只做参数校验与协议转换，不含业务逻辑；错误统一由 `GlobalExceptionHandler` 转成 `{"message"}` | `RagController`（文档 + SSE 问答）、`UserController`、`ChatSessionController` |
-| `service` | 业务编排与事务边界 | `RagService`（RAG 主流程）、`ChatHistoryService`（会话/消息读写）、`UserService`、`DocumentRegistry` |
+| `controller` | 用户端接口：参数校验与协议转换，不含业务逻辑；错误统一由 `GlobalExceptionHandler` 转成 `{"message"}` | `RagController`（只读文档 + SSE 问答）、`UserController`、`ChatSessionController` |
+| `controller/admin` | 管理端接口（`/api/admin/**`），由 `AdminInterceptor` 前置校验 ADMIN 角色 | `AdminDocumentController`、`AdminUserController`、`AdminRoleController` |
+| `service` | 业务编排与事务边界 | `RagService`（RAG 主流程）、`ChatHistoryService`、`UserService`、`RoleService`、`AdminUserService`、`DocumentRegistry` |
 | `client` | 外部模型调用，屏蔽供应商差异 | `ChatClient`（流式对话）、`EmbeddingClient`（向量化 + 错误翻译） |
 | `utils` | 工具与资源管理 | `MilvusUtil`（集合管理 + 检索）、`PdfReaderUtil`、`TextSplitterUtil`、`TimeUtil` |
-| `entity` / `repository` | JPA 实体与仓储 | `ChatMessageEntity`、`ChatSessionEntity`、`UserEntity`、`DocumentEntity` |
-| `model` | 对外出参 record | `RagAnswer`、`RagRef`、`ChatMessage`、`ChatSession`、`DocumentMeta` |
-| `config` | 基础设施配置 | `WebConfig`（CORS + `sseExecutor` 线程池） |
+| `entity` / `repository` | JPA 实体与仓储 | `UserEntity`、`RoleEntity`、`UserRoleEntity`、`ChatSessionEntity`、`ChatMessageEntity`、`DocumentEntity` |
+| `model` | 对外出参 record | `RagAnswer`、`RagRef`、`ChatMessage`、`ChatSession`、`DocumentMeta`、`UserProfile`、`RoleInfo`、`AdminUserView` |
+| `auth` | 令牌存储与请求级身份注入 | `TokenStore`、`AuthInterceptor`、`AdminInterceptor`、`@CurrentUserId` |
+| `config` | 基础设施配置 | `WebConfig`（CORS + 拦截器注册 + `sseExecutor` 线程池） |
 
 约定：`utils` 里的纯函数不注入 Spring（`MilvusUtil` 因管理集合生命周期而例外），
 `client` 不做业务判断，事务只出现在 `service` 的 `@Transactional` 方法上。
@@ -45,12 +47,12 @@ backend（Spring Boot :8080）
 
 | 目录 | 职责 |
 | ---- | ---- |
-| `api/` | 唯一出网层：`http.ts` 封装 fetch 与 SSE 解析；`rag.ts`、`sessions.ts`、`users.ts` 描述接口 |
-| `stores/` | Pinia：`auth`（登录态 + localStorage）、`chat`（消息/会话/流式追加）、`documents`、`ui`（移动端抽屉） |
-| `views/` | 页面：`LoginView`、`ChatView`、`DocsView` |
-| `components/` | `AppSidebar`、`AppHeader`、`MarkdownMessage`（Markdown 渲染 + 流式光标） |
+| `api/` | 唯一出网层：`http.ts` 封装 fetch 与 SSE 解析；`rag.ts`、`sessions.ts`、`users.ts`（用户端）、`admin.ts`（管理端）描述接口 |
+| `stores/` | Pinia：`auth`（登录态 + localStorage + `isAdmin`）、`chat`（消息/会话/流式追加）、`documents`（只读列表）、`ui`（移动端抽屉） |
+| `views/` | 页面：`LoginView`、`ChatView`（用户端）、`AdminView`（后台，三个面板切换） |
+| `components/` | `AppSidebar`、`AppHeader`、`MarkdownMessage`（Markdown 渲染 + 流式光标）；`admin/` 下为文档、用户、角色三个面板 |
 | `utils/` | `markdown.ts`：markdown-it 配置 + DOMPurify 净化 |
-| `router/` | 路由与登录守卫（`/login` 公开，`/chat`、`/docs` 需登录） |
+| `router/` | `/login` 公开；`/chat` 需登录；`/admin` 需 `meta.requiresAdmin`（非管理员回落到 `/chat`） |
 
 三条硬约定：组件不发请求、store 不碰 DOM、`api` 层不碰状态。
 
@@ -62,6 +64,8 @@ backend（Spring Boot :8080）
 | -- | ---- | -------- |
 | `rag_document` | 已入库文档登记（Milvus 无法枚举文档） | `file_name` 索引；同名上传覆盖旧记录 |
 | `sys_user` | 用户 | `username` 唯一；密码为 BCrypt 哈希 |
+| `sys_role` | 角色 | `code` 唯一；内置 `ADMIN` / `USER` 由脚本幂等写入，`built_in=1` 不可删 |
+| `sys_user_role` | 用户-角色关联 | 联合主键 `(user_id, role_id)`，双外键级联删除 |
 | `chat_session` | 会话 | 外键 `user_id → sys_user` 级联删除；标题取首问前 30 字 |
 | `chat_message` | 对话记录 | 外键 `session_id → chat_session` 级联删除；`refs` 存片段 JSON |
 
@@ -170,6 +174,8 @@ POST /api/rag/documents (multipart, 字段名 file)
   `Authorization: Bearer` 并把用户 ID 注入业务接口，会话读写都按归属校验；令牌存内存、不支持多实例共享，
   生产应换成 JWT 或 Redis。CORS 已改为配置化白名单（`app.cors.allowed-origins`），不再使用 `*`
 - **知识库全局共享**：单个 Milvus 集合，所有用户看到同一份文档
+- **角色只用于后台准入**：目前仅 `ADMIN` 影响权限（`/api/admin/**` 放行），自定义角色只是标签，
+  没有细粒度权限（如「只读管理员」），也还没有按角色区分的接口；角色变更即时生效（后台每个请求查一次库）
 - **无 OCR**：扫描版 PDF 解析不出文本，上传会因“未解析出文本”失败
 - **无重排与混合检索**：纯向量召回，无 BM25 / rerank
 - **分块重叠有限**：相邻块只有 10%~15% 的句子级重叠，跨块的指代仍需结合原始文档核对

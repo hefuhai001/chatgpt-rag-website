@@ -176,7 +176,9 @@ location /api/ {
 - [ ] MySQL 账号不是 root（生产），字符集 `utf8mb4`
 - [ ] `docker compose --profile app ps` 全部 Up；`curl -f localhost:9091/healthz` 通过
 - [ ] 后端日志出现「RAG问答系统启动成功」且无 `milvusUtil` 初始化异常
-- [ ] 上传一个 PDF，`GET /api/rag/documents` 能看到 `chunkCount > 0`
+- [ ] 至少有一个管理员：首个注册用户自动获得 `ADMIN`，升级场景由启动日志 `已将最早注册的用户 [xxx] 提升为管理员` 确认；否则后台无人可进
+- [ ] 用管理员登录，`/admin` 能上传 PDF，`GET /api/rag/documents` 能看到 `chunkCount > 0`
+- [ ] 用普通账号访问 `/api/admin/users` 返回 403
 - [ ] 提问检查：逐字输出、引用数量非固定、展开能看到来源文件名
 - [ ] 反向代理已关闭缓冲；上传大文件不被 413 拦截
 
