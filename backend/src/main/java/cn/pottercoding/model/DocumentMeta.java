@@ -5,6 +5,7 @@ package cn.pottercoding.model;
  */
 public record DocumentMeta(
         String id,
+        String kbId,
         String fileName,
         int chunkCount,
         long sizeBytes,

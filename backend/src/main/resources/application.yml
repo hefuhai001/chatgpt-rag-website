@@ -68,8 +68,9 @@ milvus:
   uri: ${MILVUS_URI:http://localhost:19530}
   # root:Milvus 是 Milvus 单机版的出厂默认凭据，仅便于本地开发；生产必须通过 .env 覆盖
   token: ${MILVUS_TOKEN:root:Milvus}
-  collection-name: pdf_rag_collection
-  vector-dim: 1024  # Embedding向量维度
+  # 集合名不再写死：一个知识库一个集合，名字由 rag_knowledge_base.collection_name 决定
+  # （升级前的默认知识库仍沿用 pdf_rag_collection，存量数据无需迁移）
+  vector-dim: 1024  # 新建知识库时的 Embedding 向量维度
   # 每次问答检索的候选片段数（过滤后可能少于该值）
   search-top-k: ${MILVUS_SEARCH_TOP_K:5}
   # COSINE 相似度阈值：低于该值的片段不算引用、也不进 Prompt；设为 0 表示不过滤

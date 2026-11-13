@@ -25,12 +25,12 @@ backend/
     ├── main/java/cn/pottercoding/
     │   ├── RagDemoApplication.java
     │   ├── client/          # ChatClient（对话）、EmbeddingClient（向量化）
-    │   ├── config/          # WebConfig（CORS + SSE 线程池 sseExecutor）
-    │   ├── controller/      # RagController / UserController / ChatSessionController
-    │   ├── entity/          # JPA 实体：Document / User / ChatSession / ChatMessage
+    │   ├── config/          # WebConfig（CORS + SSE 线程池 sseExecutor）、KbInitializer（默认知识库兜底）
+    │   ├── controller/      # RagController / UserController / ChatSessionController；admin/ 为管理端
+    │   ├── entity/          # JPA 实体：KnowledgeBase / Document / User / ChatSession / ChatMessage
     │   ├── model/           # 对外出参 record
     │   ├── repository/      # Spring Data JPA 接口
-    │   ├── service/         # RagService / UserService / ChatHistoryService / DocumentRegistry
+    │   ├── service/         # RagService / KbService / UserService / ChatHistoryService / DocumentRegistry
     │   └── utils/           # MilvusUtil / PdfReaderUtil / TextSplitterUtil / TimeUtil
     ├── main/resources/
     │   ├── application.yml
@@ -99,7 +99,8 @@ mvn spring-boot:run
 
 - 服务端口：`8080`
 - 接口文档：<http://localhost:8080/doc.html>
-- 启动时会自动：建库建表（`db/schema.sql`）、连接 Milvus 并确保 `pdf_rag_collection` 存在
+- 启动时会自动：建库建表（`db/schema.sql`）、探测 Milvus 连通性、保证「默认知识库」登记存在；
+  集合按需创建（新建知识库时建，或首次使用某库时懒加载），启动不会全量 ensure 所有集合
 
 ### 打包与容器运行
 
@@ -136,13 +137,18 @@ docker compose --profile build run --rm backend-build   # → backend/target/app
 | `GET` | `/api/sessions` | 用户 | 当前登录用户的会话列表（按最后活跃时间倒序） |
 | `GET` | `/api/sessions/{id}/messages` | 用户 | 会话内消息（时间正序），仅限本人会话 |
 | `DELETE` | `/api/sessions/{id}` | 用户 | 删除会话（消息级联删除），仅限本人会话 |
-| `GET` | `/api/rag/documents` | 用户 | 已入库文档列表（只读，侧边栏统计用） |
-| `POST` | `/api/rag/chat/stream` | 用户 | **流式问答（SSE，前端在用）**：`{"question","sessionId?"}` |
-| `POST` | `/api/rag/chat` | 用户 | 非流式问答（兼容旧调用方），返回**纯文本**答案 |
-| `GET` | `/api/admin/documents` | 管理 | 文档列表 |
-| `POST` | `/api/admin/documents` | 管理 | 上传 PDF（`multipart/form-data`，字段名 `file`） |
-| `DELETE` | `/api/admin/documents/{id}` | 管理 | 删除文档及其全部分块 |
-| `DELETE` | `/api/admin/documents` | 管理 | 清空知识库 |
+| `GET` | `/api/rag/kbs` | 用户 | 知识库列表（问答页的知识库选择器） |
+| `GET` | `/api/rag/documents` | 用户 | 文档列表（只读）；`?kbId=` 只看某库，不传返回全部（侧边栏统计用） |
+| `POST` | `/api/rag/chat/stream` | 用户 | **流式问答（SSE，前端在用）**：`{"question","sessionId?","kbIds?":["..."]}` |
+| `POST` | `/api/rag/chat` | 用户 | 非流式问答（兼容旧调用方），支持 `kbIds`，返回**纯文本**答案 |
+| `GET` | `/api/admin/kbs` | 管理 | 知识库列表（含 `docCount` / 模型 / 维度） |
+| `POST` | `/api/admin/kbs` | 管理 | 新建知识库：`{"name","description"?}`，同步创建 Milvus 集合 |
+| `PATCH` | `/api/admin/kbs/{kbId}` | 管理 | 改展示名 / 说明（集合名不可改） |
+| `DELETE` | `/api/admin/kbs/{kbId}` | 管理 | 删除知识库：`dropCollection` + 删文档登记，**不可恢复** |
+| `GET` | `/api/admin/kbs/{kbId}/documents` | 管理 | 该知识库的文档列表 |
+| `POST` | `/api/admin/kbs/{kbId}/documents` | 管理 | 上传 PDF（`multipart/form-data`，字段名 `file`） |
+| `DELETE` | `/api/admin/kbs/{kbId}/documents/{docId}` | 管理 | 删除文档及其全部分块 |
+| `DELETE` | `/api/admin/kbs/{kbId}/documents` | 管理 | 清空该知识库（保留集合） |
 | `GET` | `/api/admin/users` | 管理 | 用户列表（含角色编码） |
 | `PUT` | `/api/admin/users/{id}/enabled` | 管理 | 启用/禁用：`{"enabled":true}` |
 | `PUT` | `/api/admin/users/{id}/roles` | 管理 | 全量覆盖角色：`{"roles":["ADMIN"]}` |
@@ -151,6 +157,11 @@ docker compose --profile build run --rm backend-build   # → backend/target/app
 | `PUT` | `/api/admin/roles/{id}` | 管理 | 修改名称与说明（编码不可改） |
 | `DELETE` | `/api/admin/roles/{id}` | 管理 | 删除自定义角色（内置角色与有用户关联的角色不可删） |
 
+> `kbIds` 为空时检索「默认知识库」（`kb-default`，沿用升级前的 `pdf_rag_collection`）；
+> 不同 `embedding_model` 的知识库分数不可比，服务端按模型分组向量化后再合并排序。
+>
+> 旧的 `/api/admin/documents`（列表/上传/删除/清空）仍保留，等价于对默认知识库操作，方便老调用方平滑升级。
+>
 > 原 `GET /api/rag/import?path=` 已移除：它允许按服务器本地路径读文件，属于任意文件读取风险。
 
 ### 管理员从哪来
@@ -212,7 +223,8 @@ curl -X POST http://localhost:8080/api/rag/chat \
 
 | 表 | 关键字段 | 说明 |
 | -- | -------- | ---- |
-| `rag_document` | `id`、`file_name`、`chunk_count`、`size_bytes`、`uploaded_at` | 文档登记表（Milvus 无法枚举文档） |
+| `rag_knowledge_base` | `id`、`name`（唯一）、`collection_name`（唯一）、`embedding_model`、`vector_dim`、`doc_count` | 知识库登记表，一个知识库对应一个 Milvus 集合 |
+| `rag_document` | `id`、`kb_id`、`file_name`、`chunk_count`、`size_bytes`、`uploaded_at` | 文档登记表（Milvus 无法枚举文档），同名覆盖只在库内生效 |
 | `sys_user` | `id`、`username`（唯一）、`password`（BCrypt）、`nickname`、`enabled` | 用户表 |
 | `sys_role` | `id`、`code`（唯一，大写）、`name`、`description`、`built_in` | 角色表，内置 `ADMIN` / `USER`，由脚本幂等写入 |
 | `sys_user_role` | `user_id` + `role_id`（联合主键，双 FK 级联） | 用户角色关联表（多对多） |
@@ -221,33 +233,39 @@ curl -X POST http://localhost:8080/api/rag/chat \
 
 建表由 SQL 脚本统一管理，因此 `spring.jpa.hibernate.ddl-auto=none`；实体在 `entity/` 包，出参为 `model/` 下的 record。
 
-### Milvus 集合 `pdf_rag_collection`
+### Milvus 集合（一个知识库一个集合）
+
+命名：`kb_<知识库 ID 去横线转小写>`；升级前的默认知识库沿用 `pdf_rag_collection`，存量数据零迁移。
 
 | 字段 | 类型 | 说明 |
 | ---- | ---- | ---- |
 | `id` | Int64 | 主键，autoID |
 | `text` | VarChar(2000) | 文本分块 |
-| `source` | VarChar(512) | 来源文件名（按文档删除） |
-| `vector` | FloatVector(1024) | 文本向量，`AUTOINDEX` + `COSINE` |
+| `doc_id` | VarChar(64) | = `rag_document.id`，删除与溯源的主键 |
+| `chunk_index` | Int32 | 分块序号 |
+| `source` | VarChar(512) | 来源文件名（仅展示；旧集合无 `doc_id` 时退化为按它删除） |
+| `vector` | FloatVector(dim) | 文本向量，`AUTOINDEX` + `COSINE`，维度取自知识库登记 |
 
-> 启动时会 `describeCollection` 检查 `source` 字段，schema 不匹配则**自动删表重建**（数据会清空）。
+> 集合按需创建/加载：`KbService` 新建知识库时建集合，检索时 `MilvusUtil.ensureCollection` 懒加载并缓存结果。
+> 已有集合 schema 缺少必要字段时抛异常提示人工处理，**不会自动删表**（删表会清空整个知识库）。
 
 ## 测试
 
 ```bash
 cd backend
-mvn test       # 69 个用例，不依赖 Milvus / MySQL / API Key
+mvn test       # 105 个用例，不依赖 Milvus / MySQL / API Key
 ```
 
 | 测试类 | 类型 | 覆盖内容 |
 | ------ | ---- | -------- |
 | `UserServiceTest` | Mockito | 注册校验、重复用户名、BCrypt 入库、登录成功/失败/禁用 |
 | `ChatHistoryServiceTest` | Mockito | 默认标题、长标题截断、首问生成标题、消息计数、异常分支 |
-| `RagServiceTest` | Mockito | Prompt 拼接、流式增量透传、refs（来源/相似度）、无命中时的提示、带会话落库顺序、中断保留部分回答、越权拦截 |
-| `RagControllerTest` | MockMvc | SSE 事件序列（start/delta/done）、error 事件、空 question 400 |
-| `DocumentRegistryTest` | Mockito | 实体↔record 映射、按文件名查最新、删除/清空 |
+| `RagServiceTest` | Mockito | Prompt 拼接、流式增量透传、refs（来源/相似度）、无命中时的提示、带会话落库顺序、中断保留部分回答、越权拦截、多知识库按模型分组检索与合并排序、空库跳过 |
+| `RagControllerTest` | MockMvc | SSE 事件序列（start/delta/done）、error 事件、空 question 400、`kbIds` 透传 |
+| `DocumentRegistryTest` | Mockito | 实体↔record 映射、库内按文件名查最新、按库清空、计数 |
+| `KbServiceTest` | Mockito | 建库时生成集合名、重名/空名校验、落库失败回滚集合、删除保护（至少保留一个库）、默认库回退、文档数实算 |
 | `UserControllerTest` / `ChatSessionControllerTest` | MockMvc | 出入参与 200/400、错误信息透传、响应不含密码 |
-| `RepositoryIntegrationTest` | `@DataJpaTest` + H2 | 唯一约束、会话消息读写、文档排序与删除 |
+| `RepositoryIntegrationTest` | `@DataJpaTest` + H2 | 唯一约束、会话消息读写、知识库读写、文档按库排序/删除 |
 | `TimeUtilTest` / `TextSplitterUtilTest` | 单测 | 时间转换、文本分块边界 |
 
 集成测试使用 H2 内存库并由 Hibernate `create-drop` 建表，不会影响本地 MySQL。

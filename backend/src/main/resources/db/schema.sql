@@ -2,20 +2,72 @@
 -- 应用表结构：应用启动时由 spring.sql.init 自动执行（可重复执行）
 -- ===========================================================================
 
+-- ---------------------------------------------------------------------------
+-- 知识库登记表：一个知识库对应 Milvus 里的一个集合（collection）
+-- Milvus 只存向量与文本，无法枚举"有哪些知识库"，因此由 MySQL 做权威目录
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS rag_knowledge_base
+(
+    id              VARCHAR(64)  NOT NULL COMMENT '知识库 ID（UUID）',
+    name            VARCHAR(128) NOT NULL COMMENT '展示名称（可修改）',
+    collection_name VARCHAR(128) NOT NULL COMMENT 'Milvus 集合名（创建后不可变）',
+    embedding_model VARCHAR(64)  NOT NULL COMMENT '向量模型，决定维度与分数可比性',
+    vector_dim      INT          NOT NULL COMMENT '向量维度',
+    description     VARCHAR(255) NOT NULL DEFAULT '' COMMENT '说明',
+    doc_count       INT          NOT NULL DEFAULT 0 COMMENT '文档数（冗余统计，读接口会实算）',
+    created_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    updated_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_rag_kb_name (name),
+    UNIQUE KEY uk_rag_kb_collection (collection_name)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='知识库登记表';
+
 -- 已入库文档登记表（Milvus 只存向量，无法枚举"有哪些文档"，因此单独用 MySQL 维护）
+-- 文件名唯一性从"全局唯一"收敛为"知识库内唯一"
 CREATE TABLE IF NOT EXISTS rag_document
 (
     id          VARCHAR(64)  NOT NULL COMMENT '文档 ID（UUID）',
+    kb_id       VARCHAR(64)  NOT NULL DEFAULT 'kb-default' COMMENT '所属知识库 ID',
     file_name   VARCHAR(255) NOT NULL COMMENT '原始文件名',
     chunk_count INT          NOT NULL DEFAULT 0 COMMENT '分块数量',
     size_bytes  BIGINT       NOT NULL DEFAULT 0 COMMENT '原始文件大小（字节）',
     uploaded_at DATETIME(3)  NOT NULL COMMENT '上传时间',
     PRIMARY KEY (id),
-    KEY idx_rag_document_file_name (file_name),
-    KEY idx_rag_document_uploaded_at (uploaded_at)
+    KEY idx_rag_document_kb (kb_id, uploaded_at),
+    KEY idx_rag_document_file_name (file_name)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='RAG 文档登记表';
+
+-- ---------------------------------------------------------------------------
+-- 旧库升级：补 rag_document.kb_id 列与索引
+-- MySQL 8 不支持 ADD COLUMN IF NOT EXISTS，用 information_schema 判断保证幂等
+-- ---------------------------------------------------------------------------
+SET @kb_col := (SELECT COUNT(*)
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'rag_document'
+                  AND COLUMN_NAME = 'kb_id');
+SET @ddl := IF(@kb_col = 0,
+               'ALTER TABLE rag_document ADD COLUMN kb_id VARCHAR(64) NOT NULL DEFAULT ''kb-default'' COMMENT ''所属知识库 ID'' AFTER id',
+               'DO 0');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @kb_idx := (SELECT COUNT(*)
+                FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'rag_document'
+                  AND INDEX_NAME = 'idx_rag_document_kb');
+SET @ddl := IF(@kb_idx = 0,
+               'ALTER TABLE rag_document ADD INDEX idx_rag_document_kb (kb_id, uploaded_at)',
+               'DO 0');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- 用户表

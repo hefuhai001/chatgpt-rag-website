@@ -30,19 +30,30 @@ class DocumentRegistryTest {
     private DocumentRegistry documentRegistry;
 
     @Test
-    void list_mapsEntityToModel() {
-        when(documentRepository.findAllByOrderByUploadedAtDesc())
-                .thenReturn(List.of(entity("d-1", "manual.pdf")));
+    void list_mapsEntityToModelWithinOneKnowledgeBase() {
+        when(documentRepository.findByKbIdOrderByUploadedAtDesc("kb-1"))
+                .thenReturn(List.of(entity("d-1", "kb-1", "manual.pdf")));
 
-        List<DocumentMeta> docs = documentRegistry.list();
+        List<DocumentMeta> docs = documentRegistry.list("kb-1");
 
         assertThat(docs).singleElement().satisfies(doc -> {
             assertThat(doc.id()).isEqualTo("d-1");
+            assertThat(doc.kbId()).isEqualTo("kb-1");
             assertThat(doc.fileName()).isEqualTo("manual.pdf");
             assertThat(doc.chunkCount()).isEqualTo(3);
             assertThat(doc.sizeBytes()).isEqualTo(2048L);
             assertThat(doc.uploadedAt()).isNotNull();
         });
+    }
+
+    @Test
+    void listAll_readsEveryKnowledgeBase() {
+        when(documentRepository.findAllByOrderByUploadedAtDesc())
+                .thenReturn(List.of(entity("d-1", "kb-1", "a.pdf"), entity("d-2", "kb-2", "b.pdf")));
+
+        assertThat(documentRegistry.listAll())
+                .extracting(DocumentMeta::kbId)
+                .containsExactly("kb-1", "kb-2");
     }
 
     @Test
@@ -53,11 +64,11 @@ class DocumentRegistryTest {
     }
 
     @Test
-    void findByFileName_delegatesToRepository() {
-        when(documentRepository.findFirstByFileNameOrderByUploadedAtDesc("manual.pdf"))
-                .thenReturn(Optional.of(entity("d-1", "manual.pdf")));
+    void findByFileName_isScopedToKnowledgeBase() {
+        when(documentRepository.findFirstByKbIdAndFileNameOrderByUploadedAtDesc("kb-1", "manual.pdf"))
+                .thenReturn(Optional.of(entity("d-1", "kb-1", "manual.pdf")));
 
-        assertThat(documentRegistry.findByFileName("manual.pdf"))
+        assertThat(documentRegistry.findByFileName("kb-1", "manual.pdf"))
                 .isPresent()
                 .get()
                 .extracting(DocumentMeta::id)
@@ -67,7 +78,7 @@ class DocumentRegistryTest {
     @Test
     void add_mapsModelToEntity() {
         DocumentMeta meta = new DocumentMeta(
-                "d-2", "guide.pdf", 5, 4096L, "2026-11-08T22:57:55.360+08:00");
+                "d-2", "kb-1", "guide.pdf", 5, 4096L, "2026-11-08T22:57:55.360+08:00");
 
         documentRegistry.add(meta);
 
@@ -75,6 +86,7 @@ class DocumentRegistryTest {
         verify(documentRepository).save(captor.capture());
         DocumentEntity saved = captor.getValue();
         assertThat(saved.getId()).isEqualTo("d-2");
+        assertThat(saved.getKbId()).isEqualTo("kb-1");
         assertThat(saved.getFileName()).isEqualTo("guide.pdf");
         assertThat(saved.getChunkCount()).isEqualTo(5);
         assertThat(saved.getSizeBytes()).isEqualTo(4096L);
@@ -98,15 +110,23 @@ class DocumentRegistryTest {
     }
 
     @Test
-    void clear_deletesAll() {
-        documentRegistry.clear();
+    void clear_deletesOnlyGivenKnowledgeBase() {
+        documentRegistry.clear("kb-1");
 
-        verify(documentRepository).deleteAllInBatch();
+        verify(documentRepository).deleteByKbId("kb-1");
     }
 
-    private static DocumentEntity entity(String id, String fileName) {
+    @Test
+    void count_delegatesToRepository() {
+        when(documentRepository.countByKbId("kb-1")).thenReturn(7L);
+
+        assertThat(documentRegistry.count("kb-1")).isEqualTo(7L);
+    }
+
+    private static DocumentEntity entity(String id, String kbId, String fileName) {
         DocumentEntity entity = new DocumentEntity();
         entity.setId(id);
+        entity.setKbId(kbId);
         entity.setFileName(fileName);
         entity.setChunkCount(3);
         entity.setSizeBytes(2048L);

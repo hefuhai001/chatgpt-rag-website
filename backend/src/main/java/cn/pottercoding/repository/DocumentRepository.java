@@ -13,7 +13,11 @@ public interface DocumentRepository extends JpaRepository<DocumentEntity, String
 
     List<DocumentEntity> findAllByOrderByUploadedAtDesc();
 
-    Optional<DocumentEntity> findFirstByFileNameOrderByUploadedAtDesc(String fileName);
+    List<DocumentEntity> findByKbIdOrderByUploadedAtDesc(String kbId);
 
-    void deleteByFileName(String fileName);
+    Optional<DocumentEntity> findFirstByKbIdAndFileNameOrderByUploadedAtDesc(String kbId, String fileName);
+
+    long countByKbId(String kbId);
+
+    void deleteByKbId(String kbId);
 }

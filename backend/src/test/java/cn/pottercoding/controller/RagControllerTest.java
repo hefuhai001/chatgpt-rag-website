@@ -51,8 +51,8 @@ class RagControllerTest {
 
     @Test
     void chatStream_emitsStartDeltaAndDoneEvents() throws Exception {
-        when(ragService.chatStream(anyString(), any(), any(), any())).thenAnswer(invocation -> {
-            Consumer<String> onDelta = invocation.getArgument(3);
+        when(ragService.chatStream(anyString(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Consumer<String> onDelta = invocation.getArgument(4);
             onDelta.accept("你好");
             onDelta.accept("，世界");
             return new RagAnswer("你好，世界",
@@ -60,7 +60,7 @@ class RagControllerTest {
         });
 
         String body = performStream("""
-                {"question":"你好","sessionId":"s-1"}
+                {"question":"你好","sessionId":"s-1","kbIds":["kb-1","kb-2"]}
                 """);
 
         assertThat(body)
@@ -73,13 +73,14 @@ class RagControllerTest {
                 .contains("\"source\":\"保修政策.pdf\"")
                 .contains("\"score\":0.91");
 
-        // 用户身份来自令牌，不能被请求体伪造
-        verify(ragService).chatStream(eq("你好"), eq("s-1"), eq("u-1"), any());
+        // 用户身份来自令牌，不能被请求体伪造；kbIds 原样透传给服务层
+        verify(ragService).chatStream(eq("你好"), eq("s-1"), eq("u-1"),
+                eq(List.of("kb-1", "kb-2")), any());
     }
 
     @Test
     void chatStream_emitsErrorEventWhenGenerationFails() throws Exception {
-        when(ragService.chatStream(anyString(), any(), any(), any()))
+        when(ragService.chatStream(anyString(), any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("向量化服务不可用"));
 
         String body = performStream("""

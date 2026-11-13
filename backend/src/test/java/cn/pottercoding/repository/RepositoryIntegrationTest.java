@@ -3,6 +3,7 @@ package cn.pottercoding.repository;
 import cn.pottercoding.entity.ChatMessageEntity;
 import cn.pottercoding.entity.ChatSessionEntity;
 import cn.pottercoding.entity.DocumentEntity;
+import cn.pottercoding.entity.KnowledgeBaseEntity;
 import cn.pottercoding.entity.RoleEntity;
 import cn.pottercoding.entity.UserEntity;
 import cn.pottercoding.entity.UserRoleEntity;
@@ -38,6 +39,9 @@ class RepositoryIntegrationTest {
 
     @Autowired
     private DocumentRepository documentRepository;
+
+    @Autowired
+    private KnowledgeBaseRepository knowledgeBaseRepository;
 
     @Autowired
     private RoleRepository roleRepository;
@@ -99,32 +103,56 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    void document_listIsOrderedByUploadedAtDesc() {
-        documentRepository.saveAllAndFlush(List.of(
-                document("d-1", "old.pdf", LocalDateTime.of(2026, 1, 1, 10, 0)),
-                document("d-2", "new.pdf", LocalDateTime.of(2026, 11, 8, 10, 0)),
-                document("d-3", "middle.pdf", LocalDateTime.of(2026, 6, 1, 10, 0))));
+    void knowledgeBase_roundTripAndUniqueName() {
+        knowledgeBaseRepository.saveAndFlush(kb("kb-1", "产品手册", "kb_1"));
 
-        assertThat(documentRepository.findAllByOrderByUploadedAtDesc())
-                .extracting(DocumentEntity::getFileName)
-                .containsExactly("new.pdf", "middle.pdf", "old.pdf");
+        assertThat(knowledgeBaseRepository.existsByName("产品手册")).isTrue();
+        assertThat(knowledgeBaseRepository.existsByCollectionName("kb_1")).isTrue();
+        assertThat(knowledgeBaseRepository.findAllByOrderByNameAsc())
+                .singleElement()
+                .satisfies(entity -> {
+                    assertThat(entity.getEmbeddingModel()).isEqualTo("text-embedding-v4");
+                    assertThat(entity.getVectorDim()).isEqualTo(1024);
+                    assertThat(entity.getCreatedAt()).isNotNull();
+                });
+
+        assertThatThrownBy(() -> knowledgeBaseRepository.saveAndFlush(kb("kb-2", "产品手册", "kb_2")))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
-    void document_findFirstByFileNameAndDelete() {
+    void document_listIsOrderedByUploadedAtDesc() {
         documentRepository.saveAllAndFlush(List.of(
-                document("d-1", "manual.pdf", LocalDateTime.of(2026, 1, 1, 10, 0)),
-                document("d-2", "manual.pdf", LocalDateTime.of(2026, 11, 8, 10, 0))));
+                document("d-1", "kb-1", "old.pdf", LocalDateTime.of(2026, 1, 1, 10, 0)),
+                document("d-2", "kb-1", "new.pdf", LocalDateTime.of(2026, 11, 8, 10, 0)),
+                document("d-3", "kb-1", "middle.pdf", LocalDateTime.of(2026, 6, 1, 10, 0))));
 
-        assertThat(documentRepository.findFirstByFileNameOrderByUploadedAtDesc("manual.pdf"))
+        assertThat(documentRepository.findByKbIdOrderByUploadedAtDesc("kb-1"))
+                .extracting(DocumentEntity::getFileName)
+                .containsExactly("new.pdf", "middle.pdf", "old.pdf");
+        assertThat(documentRepository.countByKbId("kb-1")).isEqualTo(3);
+    }
+
+    @Test
+    void document_findFirstByFileNameWithinKnowledgeBaseAndDelete() {
+        documentRepository.saveAllAndFlush(List.of(
+                document("d-1", "kb-1", "manual.pdf", LocalDateTime.of(2026, 1, 1, 10, 0)),
+                document("d-2", "kb-1", "manual.pdf", LocalDateTime.of(2026, 11, 8, 10, 0)),
+                document("d-3", "kb-2", "manual.pdf", LocalDateTime.of(2026, 11, 9, 10, 0))));
+
+        // 同名文件在不同知识库互不影响，覆盖语义只在库内生效
+        assertThat(documentRepository.findFirstByKbIdAndFileNameOrderByUploadedAtDesc("kb-1", "manual.pdf"))
                 .isPresent()
                 .get()
                 .extracting(DocumentEntity::getId)
                 .isEqualTo("d-2");
 
-        documentRepository.deleteByFileName("manual.pdf");
+        documentRepository.deleteByKbId("kb-1");
 
-        assertThat(documentRepository.findAll()).isEmpty();
+        assertThat(documentRepository.findAll())
+                .singleElement()
+                .extracting(DocumentEntity::getKbId)
+                .isEqualTo("kb-2");
     }
 
     @Test
@@ -214,9 +242,22 @@ class RepositoryIntegrationTest {
         return entity;
     }
 
-    private static DocumentEntity document(String id, String fileName, LocalDateTime uploadedAt) {
+    private static KnowledgeBaseEntity kb(String id, String name, String collectionName) {
+        KnowledgeBaseEntity entity = new KnowledgeBaseEntity();
+        entity.setId(id);
+        entity.setName(name);
+        entity.setCollectionName(collectionName);
+        entity.setEmbeddingModel("text-embedding-v4");
+        entity.setVectorDim(1024);
+        entity.setDescription("");
+        entity.setDocCount(0);
+        return entity;
+    }
+
+    private static DocumentEntity document(String id, String kbId, String fileName, LocalDateTime uploadedAt) {
         DocumentEntity entity = new DocumentEntity();
         entity.setId(id);
+        entity.setKbId(kbId);
         entity.setFileName(fileName);
         entity.setChunkCount(3);
         entity.setSizeBytes(1024L);

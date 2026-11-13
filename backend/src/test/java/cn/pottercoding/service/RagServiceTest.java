@@ -3,6 +3,7 @@ package cn.pottercoding.service;
 import cn.pottercoding.client.ChatClient;
 import cn.pottercoding.client.EmbeddingClient;
 import cn.pottercoding.model.ChatSession;
+import cn.pottercoding.model.KnowledgeBase;
 import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.model.RagRef;
 import cn.pottercoding.utils.MilvusUtil;
@@ -10,8 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
 import org.mockito.InOrder;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
@@ -21,17 +22,25 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class RagServiceTest {
+
+    private static final String KB_ID = "kb-1";
+
+    private static final KnowledgeBase KB = new KnowledgeBase(
+            KB_ID, "默认知识库", "pdf_rag_collection", "text-embedding-v4", 1024, "", 3, null);
 
     @Mock
     private ChatClient chatClient;
@@ -48,12 +57,18 @@ class RagServiceTest {
     @Mock
     private ChatHistoryService chatHistoryService;
 
+    @Mock
+    private KbService kbService;
+
     private RagService ragService;
 
     @BeforeEach
     void setUp() {
         ragService = new RagService(chatClient, embeddingClient, milvusUtil,
-                documentRegistry, chatHistoryService);
+                documentRegistry, chatHistoryService, kbService);
+        // 默认知识库解析（多数用例都会走）
+        lenient().when(kbService.defaultKbId()).thenReturn(KB_ID);
+        lenient().when(kbService.require(anyString())).thenReturn(KB);
     }
 
     /** 让 chatClient.stream 依次回调给定的增量片段 */
@@ -69,8 +84,9 @@ class RagServiceTest {
 
     @Test
     void ask_usesRetrievedContextAndReturnsRefs() throws Exception {
-        when(embeddingClient.embed("保修期多久？")).thenReturn(List.of(0.1f, 0.2f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed("保修期多久？", KB.embeddingModel(), KB.vectorDim()))
+                .thenReturn(List.of(0.1f, 0.2f));
+        when(milvusUtil.search(eq(KB.collectionName()), any()))
                 .thenReturn(List.of(new RagRef("保修政策.pdf", 0.87, "保修期为一年")));
         stubStream("保修期", "为一年。");
 
@@ -90,8 +106,8 @@ class RagServiceTest {
 
     @Test
     void ask_tellsModelWhenNothingRelevantWasRetrieved() throws Exception {
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any())).thenReturn(List.of());
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any())).thenReturn(List.of());
         stubStream("抱歉，知识库中没有相关内容。");
 
         RagAnswer answer = ragService.ask("公司股票代码？");
@@ -105,8 +121,8 @@ class RagServiceTest {
 
     @Test
     void askStream_pushesEachDeltaToConsumer() throws Exception {
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("第一段", "第二段");
 
@@ -118,9 +134,38 @@ class RagServiceTest {
     }
 
     @Test
+    void searchAcross_searchesEverySelectedKnowledgeBaseAndMergesByScore() {
+        KnowledgeBase second = new KnowledgeBase(
+                "kb-2", "产品手册", "kb_2", KB.embeddingModel(), 1024, "", 2, null);
+        when(kbService.require("kb-2")).thenReturn(second);
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(eq(KB.collectionName()), any()))
+                .thenReturn(List.of(new RagRef("a.pdf", 0.6, "低分片段")));
+        when(milvusUtil.search(eq(second.collectionName()), any()))
+                .thenReturn(List.of(new RagRef("b.pdf", 0.9, "高分片段")));
+
+        List<RagRef> refs = ragService.searchAcross(List.of(KB_ID, "kb-2"), "问题");
+
+        // 同模型只向量化一次，结果按相似度全局降序
+        verify(embeddingClient, times(1)).embed(anyString(), anyString(), anyInt());
+        verify(kbService).ensureReady(second);
+        assertThat(refs).extracting(RagRef::text).containsExactly("高分片段", "低分片段");
+    }
+
+    @Test
+    void searchAcross_skipsEmptyKnowledgeBaseWithoutEmbedding() {
+        KnowledgeBase empty = new KnowledgeBase(
+                "kb-empty", "空库", "kb_empty", "text-embedding-v4", 1024, "", 0, null);
+        when(kbService.require("kb-empty")).thenReturn(empty);
+
+        assertThat(ragService.searchAcross(List.of("kb-empty"), "问题")).isEmpty();
+        verify(embeddingClient, never()).embed(anyString(), anyString(), anyInt());
+    }
+
+    @Test
     void ragChat_returnsAnswerTextOnly() throws Exception {
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("答案");
 
@@ -130,8 +175,8 @@ class RagServiceTest {
 
     @Test
     void chat_withoutSessionId_skipsHistory() throws Exception {
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         stubStream("答案");
 
@@ -146,8 +191,8 @@ class RagServiceTest {
     void chat_withSessionId_persistsQuestionThenAnswer() throws Exception {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("退款说明.pdf", 0.72, "文档片段")));
         stubStream("这是回答");
 
@@ -169,8 +214,8 @@ class RagServiceTest {
     void chatStream_persistsOnlyAfterStreamCompletes() throws Exception {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("退款说明.pdf", 0.72, "文档片段")));
 
         List<String> received = new ArrayList<>();
@@ -197,8 +242,8 @@ class RagServiceTest {
     void chatStream_keepsPartialAnswerWhenUpstreamFails() throws Exception {
         ChatSession session = new ChatSession("s-1", "u-1", "标题", 0, null, null);
         when(chatHistoryService.requireSession("s-1")).thenReturn(session);
-        when(embeddingClient.embed(anyString())).thenReturn(List.of(0.1f));
-        when(milvusUtil.searchSimilarChunks(any()))
+        when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
+        when(milvusUtil.search(anyString(), any()))
                 .thenReturn(List.of(new RagRef("服务条款.pdf", 0.66, "片段")));
         doAnswer(invocation -> {
             Consumer<String> onDelta = invocation.getArgument(1);
@@ -223,7 +268,7 @@ class RagServiceTest {
         assertThatThrownBy(() -> ragService.chat("问题", "s-1", "intruder"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("无权访问");
-        verify(embeddingClient, never()).embed(anyString());
+        verify(embeddingClient, never()).embed(anyString(), anyString(), anyInt());
     }
 
     @Test

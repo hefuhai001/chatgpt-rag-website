@@ -26,6 +26,12 @@ public class DocumentEntity {
     @Column(name = "id", length = 64, nullable = false)
     private String id;
 
+    /**
+     * 所属知识库 ID，同名文件的唯一性按知识库隔离
+     */
+    @Column(name = "kb_id", length = 64, nullable = false)
+    private String kbId = "kb-default";
+
     @Column(name = "file_name", length = 255, nullable = false)
     private String fileName;
 
@@ -39,12 +45,13 @@ public class DocumentEntity {
     private LocalDateTime uploadedAt;
 
     public DocumentMeta toModel() {
-        return new DocumentMeta(id, fileName, chunkCount, sizeBytes, TimeUtil.toIsoString(uploadedAt));
+        return new DocumentMeta(id, kbId, fileName, chunkCount, sizeBytes, TimeUtil.toIsoString(uploadedAt));
     }
 
     public static DocumentEntity from(DocumentMeta meta) {
         DocumentEntity entity = new DocumentEntity();
         entity.setId(meta.id());
+        entity.setKbId(meta.kbId());
         entity.setFileName(meta.fileName());
         entity.setChunkCount(meta.chunkCount());
         entity.setSizeBytes(meta.sizeBytes());
