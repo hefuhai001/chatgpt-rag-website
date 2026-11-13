@@ -1,13 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import {
   clearDocuments,
+  createKnowledgeBase,
   deleteDocument,
+  deleteKnowledgeBase,
   listDocuments,
+  listKnowledgeBases,
+  updateKnowledgeBase,
   uploadDocument,
 } from '@/api/admin'
-import type { DocumentMeta } from '@/api/rag'
+import type { DocumentMeta, KnowledgeBase } from '@/api/rag'
+import { useDocumentsStore } from '@/stores/documents'
+
+const documentsStore = useDocumentsStore()
+
+const knowledgeBases = ref<KnowledgeBase[]>([])
+const selectedKbId = ref('')
+const loadingKbs = ref(false)
+const newKbName = ref('')
+const creatingKb = ref(false)
 
 const documents = ref<DocumentMeta[]>([])
 const loading = ref(false)
@@ -19,6 +32,10 @@ const notice = ref<{ ok: boolean; text: string } | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const totalChunks = ref(0)
+
+const selectedKb = computed(
+  () => knowledgeBases.value.find((kb) => kb.id === selectedKbId.value) ?? null,
+)
 
 function pickFile() {
   fileInput.value?.click()
@@ -37,10 +54,32 @@ function onDrop(event: DragEvent) {
   if (file) void upload(file)
 }
 
-async function load() {
+/** 刷新知识库列表 + 当前库的文档；同时同步侧边栏统计 */
+async function loadAll() {
+  loadingKbs.value = true
+  try {
+    knowledgeBases.value = await listKnowledgeBases()
+    if (!knowledgeBases.value.some((kb) => kb.id === selectedKbId.value)) {
+      selectedKbId.value = knowledgeBases.value[0]?.id ?? ''
+    }
+    await loadDocuments()
+    await documentsStore.load()
+  } catch (e) {
+    notice.value = { ok: false, text: e instanceof Error ? e.message : '加载失败' }
+  } finally {
+    loadingKbs.value = false
+  }
+}
+
+async function loadDocuments() {
+  if (!selectedKbId.value) {
+    documents.value = []
+    totalChunks.value = 0
+    return
+  }
   loading.value = true
   try {
-    documents.value = await listDocuments()
+    documents.value = await listDocuments(selectedKbId.value)
     totalChunks.value = documents.value.reduce((sum, doc) => sum + (doc.chunkCount || 0), 0)
   } catch (e) {
     notice.value = { ok: false, text: e instanceof Error ? e.message : '加载失败' }
@@ -49,8 +88,73 @@ async function load() {
   }
 }
 
+async function selectKb(kb: KnowledgeBase) {
+  if (uploading.value || kb.id === selectedKbId.value) return
+  selectedKbId.value = kb.id
+  notice.value = null
+  await loadDocuments()
+}
+
+async function createKb() {
+  const name = newKbName.value.trim()
+  if (!name || creatingKb.value) return
+  creatingKb.value = true
+  notice.value = null
+  try {
+    const created = await createKnowledgeBase({ name })
+    newKbName.value = ''
+    selectedKbId.value = created.id
+    notice.value = { ok: true, text: `知识库「${created.name}」已创建` }
+    await loadAll()
+  } catch (e) {
+    notice.value = { ok: false, text: e instanceof Error ? e.message : '创建失败' }
+  } finally {
+    creatingKb.value = false
+  }
+}
+
+async function renameKb(kb: KnowledgeBase) {
+  const name = prompt('新的知识库名称', kb.name)
+  if (name === null) return
+  const trimmed = name.trim()
+  if (!trimmed || trimmed === kb.name) return
+  try {
+    await updateKnowledgeBase(kb.id, { name: trimmed, description: kb.description })
+    notice.value = { ok: true, text: '已重命名' }
+    await loadAll()
+  } catch (e) {
+    notice.value = { ok: false, text: e instanceof Error ? e.message : '重命名失败' }
+  }
+}
+
+async function removeKb(kb: KnowledgeBase) {
+  if (knowledgeBases.value.length <= 1) {
+    notice.value = { ok: false, text: '至少保留一个知识库' }
+    return
+  }
+  if (
+    !confirm(
+      `确定删除知识库「${kb.name}」？\n该库的 Milvus 集合会被直接删除（dropCollection），${kb.docCount} 篇文档将永久丢失。`,
+    )
+  ) {
+    return
+  }
+  try {
+    await deleteKnowledgeBase(kb.id)
+    if (selectedKbId.value === kb.id) selectedKbId.value = ''
+    notice.value = { ok: true, text: `知识库「${kb.name}」已删除` }
+    await loadAll()
+  } catch (e) {
+    notice.value = { ok: false, text: e instanceof Error ? e.message : '删除失败' }
+  }
+}
+
 async function upload(file: File) {
   if (uploading.value) return
+  if (!selectedKbId.value) {
+    notice.value = { ok: false, text: '请先选择或新建一个知识库' }
+    return
+  }
   if (!file.name.toLowerCase().endsWith('.pdf')) {
     notice.value = { ok: false, text: '仅支持 PDF 文件' }
     return
@@ -61,12 +165,12 @@ async function upload(file: File) {
   notice.value = null
 
   try {
-    const data = await uploadDocument(file)
+    const data = await uploadDocument(selectedKbId.value, file)
     notice.value = {
       ok: true,
       text: `《${data.fileName}》已入库，共 ${data.chunkCount} 个分块`,
     }
-    await load()
+    await loadAll()
   } catch (e) {
     notice.value = { ok: false, text: e instanceof Error ? e.message : '上传失败' }
   } finally {
@@ -81,9 +185,9 @@ async function removeDocument(doc: DocumentMeta) {
   }
   deletingId.value = doc.id
   try {
-    await deleteDocument(doc.id)
+    await deleteDocument(doc.kbId, doc.id)
     notice.value = { ok: true, text: `已删除《${doc.fileName}》` }
-    await load()
+    await loadAll()
   } catch (e) {
     notice.value = { ok: false, text: e instanceof Error ? e.message : '删除失败' }
   } finally {
@@ -92,12 +196,18 @@ async function removeDocument(doc: DocumentMeta) {
 }
 
 async function clearKnowledgeBase() {
-  if (!documents.value.length) return
-  if (!confirm('确定清空知识库？所有已入库文档都会从 Milvus 中删除，且不可恢复。')) return
+  if (!documents.value.length || !selectedKb.value) return
+  if (
+    !confirm(
+      `确定清空知识库「${selectedKb.value.name}」？本库所有已入库文档都会从 Milvus 中删除，且不可恢复。`,
+    )
+  ) {
+    return
+  }
   try {
-    await clearDocuments()
+    await clearDocuments(selectedKb.value.id)
     notice.value = { ok: true, text: '知识库已清空' }
-    await load()
+    await loadAll()
   } catch (e) {
     notice.value = { ok: false, text: e instanceof Error ? e.message : '清空失败' }
   }
@@ -128,15 +238,100 @@ function formatTime(iso: string) {
   )
 }
 
-onMounted(load)
+onMounted(loadAll)
 </script>
 
 <template>
   <div class="space-y-6">
+    <!-- 知识库管理 -->
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-slate-800">知识库</h2>
+          <p class="mt-1 text-xs text-slate-400">
+            一个知识库对应 Milvus 中的一个集合，向量维度与模型在建库时确定，之后不可修改
+          </p>
+        </div>
+        <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-500">
+          {{ knowledgeBases.length }} 个
+        </span>
+      </div>
+
+      <div v-if="loadingKbs" class="mt-4 flex items-center gap-2 text-sm text-slate-400">
+        <span
+          v-icon="'loader-circle'"
+          class="inline-flex h-4 w-4 animate-spin [&>svg]:h-full [&>svg]:w-full"
+        ></span>
+        加载中…
+      </div>
+
+      <ul v-else class="mt-4 flex flex-wrap gap-2">
+        <li v-for="kb in knowledgeBases" :key="kb.id">
+          <div
+            class="flex items-center gap-1 rounded-xl border px-3 py-2 transition"
+            :class="
+              kb.id === selectedKbId
+                ? 'border-primary-300 bg-primary-50 text-primary-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-primary-200'
+            "
+          >
+            <button type="button" class="max-w-40 truncate text-sm" @click="selectKb(kb)">
+              {{ kb.name }}
+              <span class="ml-1 text-[11px] text-slate-400">{{ kb.docCount }}</span>
+            </button>
+            <button
+              type="button"
+              class="ml-1 flex h-6 w-6 items-center justify-center rounded text-slate-300 transition hover:bg-white hover:text-primary-600"
+              title="重命名"
+              @click="renameKb(kb)"
+            >
+              <span v-icon="'pencil'" class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"></span>
+            </button>
+            <button
+              type="button"
+              class="flex h-6 w-6 items-center justify-center rounded text-slate-300 transition hover:bg-white hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+              title="删除知识库"
+              :disabled="knowledgeBases.length <= 1"
+              @click="removeKb(kb)"
+            >
+              <span v-icon="'trash-2'" class="inline-flex h-3 w-3 [&>svg]:h-full [&>svg]:w-full"></span>
+            </button>
+          </div>
+        </li>
+      </ul>
+
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <input
+          v-model="newKbName"
+          type="text"
+          maxlength="64"
+          placeholder="新知识库名称，如：产品手册"
+          class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-500/15"
+          @keydown.enter="createKb"
+        />
+        <button
+          type="button"
+          :disabled="!newKbName.trim() || creatingKb"
+          class="flex items-center gap-1.5 rounded-xl bg-primary-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          @click="createKb"
+        >
+          <span v-icon="'plus'" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
+          新建
+        </button>
+      </div>
+
+      <p v-if="selectedKb" class="mt-3 text-[11px] text-slate-400">
+        当前知识库：{{ selectedKb.name }} · 集合 {{ selectedKb.collectionName }} ·
+        模型 {{ selectedKb.embeddingModel }} · {{ selectedKb.vectorDim }} 维
+      </p>
+    </section>
+
+    <!-- 上传文档 -->
     <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 class="text-base font-semibold text-slate-800">上传文档</h2>
       <p class="mt-1 text-xs text-slate-400">
-        上传 PDF 后会自动解析、分块、向量化并写入 Milvus 知识库；同名文件会覆盖旧版本
+        上传 PDF 后会自动解析、分块、向量化并写入
+        {{ selectedKb ? `「${selectedKb.name}」` : '所选知识库' }}；同一知识库内同名文件会覆盖旧版本
       </p>
 
       <input
@@ -150,11 +345,13 @@ onMounted(load)
       <div
         class="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition"
         :class="
-          dragging
-            ? 'border-primary-400 bg-primary-50'
-            : 'border-slate-200 bg-slate-50 hover:border-primary-300 hover:bg-primary-50/40'
+          !selectedKbId
+            ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
+            : dragging
+              ? 'border-primary-400 bg-primary-50'
+              : 'border-slate-200 bg-slate-50 hover:border-primary-300 hover:bg-primary-50/40'
         "
-        @click="!uploading && pickFile()"
+        @click="selectedKbId && !uploading && pickFile()"
         @dragover.prevent="dragging = true"
         @dragleave.prevent="dragging = false"
         @drop.prevent="onDrop"
@@ -207,9 +404,9 @@ onMounted(load)
         <div class="flex items-center gap-2">
           <button
             type="button"
-            :disabled="loading || uploading"
+            :disabled="loading || uploading || !selectedKbId"
             class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition hover:border-primary-300 hover:text-primary-700 disabled:opacity-50"
-            @click="load"
+            @click="loadAll"
           >
             <span v-icon="'refresh-cw'" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
             刷新
@@ -221,7 +418,7 @@ onMounted(load)
             @click="clearKnowledgeBase"
           >
             <span v-icon="'trash-2'" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>
-            清空
+            清空本库
           </button>
         </div>
       </header>
@@ -239,7 +436,7 @@ onMounted(load)
 
       <div v-else-if="!documents.length" class="flex flex-col items-center px-6 py-14 text-center">
         <span v-icon="'inbox'" class="inline-flex h-10 w-10 text-slate-300 [&>svg]:h-full [&>svg]:w-full"></span>
-        <p class="mt-3 text-sm font-medium text-slate-500">知识库还是空的</p>
+        <p class="mt-3 text-sm font-medium text-slate-500">这个知识库还是空的</p>
         <p class="mt-1 text-xs text-slate-400">上传一个 PDF 就能开始问答了</p>
       </div>
 

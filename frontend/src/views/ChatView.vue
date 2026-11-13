@@ -3,8 +3,10 @@ import { nextTick, onMounted, ref, watch } from 'vue'
 
 import MarkdownMessage from '@/components/MarkdownMessage.vue'
 import { useChatStore } from '@/stores/chat'
+import { useDocumentsStore } from '@/stores/documents'
 
 const chat = useChatStore()
+const documents = useDocumentsStore()
 
 const input = ref('')
 const listEl = ref<HTMLElement | null>(null)
@@ -137,6 +139,30 @@ onMounted(scrollToBottom)
 
   <div class="relative z-10 shrink-0 border-t border-slate-200/80 bg-white/70 px-6 py-5 backdrop-blur-xl lg:px-10">
     <div class="mx-auto w-full max-w-4xl">
+      <!-- 知识库检索范围：不选则用默认知识库 -->
+      <div v-if="documents.knowledgeBases.length" class="mb-2.5 flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-slate-300">检索范围</span>
+        <button
+          v-for="kb in documents.knowledgeBases"
+          :key="kb.id"
+          type="button"
+          :disabled="chat.sending"
+          class="rounded-full px-2.5 py-1 text-[11px] transition disabled:opacity-50"
+          :class="
+            chat.selectedKbIds.includes(kb.id)
+              ? 'bg-primary-50 text-primary-600 ring-1 ring-primary-200'
+              : 'bg-slate-50 text-slate-400 ring-1 ring-slate-200 hover:text-slate-600'
+          "
+          :title="`${kb.docCount} 篇文档 · ${kb.embeddingModel}`"
+          @click="chat.toggleKb(kb.id)"
+        >
+          {{ kb.name }}
+        </button>
+        <span v-if="chat.selectedKbIds.length === 0" class="text-[11px] text-slate-300">
+          （默认）
+        </span>
+      </div>
+
       <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <span class="text-[11px] text-slate-300">试试问</span>
         <button

@@ -62,6 +62,7 @@ function mountSidebar(roles: string[] = ['USER']) {
   useDocumentsStore().documents = [
     {
       id: 'd-1',
+      kbId: 'kb-default',
       fileName: 'manual.pdf',
       chunkCount: 36,
       sizeBytes: 1024,

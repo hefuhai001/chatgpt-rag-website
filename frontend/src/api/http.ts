@@ -73,6 +73,16 @@ export async function putJson<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T
 }
 
+export async function patchJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await toError(res)
+  return (await res.json()) as T
+}
+
 export async function postForm<T>(path: string, form: FormData): Promise<T> {
   const headers = authHeaders()
   const res = hasHeader(headers)

@@ -1,5 +1,5 @@
-import { del, getJson, postForm, postJson, putJson } from './http'
-import type { DocumentMeta } from './rag'
+import { del, getJson, patchJson, postForm, postJson, putJson } from './http'
+import type { DocumentMeta, KnowledgeBase } from './rag'
 
 /** 后台角色 */
 export interface RoleInfo {
@@ -23,24 +23,51 @@ export interface AdminUser {
   updatedAt: string
 }
 
-// ---------------- 知识库文档（/api/admin/documents） ----------------
+// ---------------- 知识库（/api/admin/kbs） ----------------
 
-export function listDocuments(): Promise<DocumentMeta[]> {
-  return getJson<DocumentMeta[]>('/admin/documents')
+export interface KnowledgeBaseInput {
+  name: string
+  description?: string
 }
 
-export function uploadDocument(file: File): Promise<DocumentMeta> {
+export function listKnowledgeBases(): Promise<KnowledgeBase[]> {
+  return getJson<KnowledgeBase[]>('/admin/kbs')
+}
+
+export function createKnowledgeBase(input: KnowledgeBaseInput): Promise<KnowledgeBase> {
+  return postJson<KnowledgeBase>('/admin/kbs', input)
+}
+
+export function updateKnowledgeBase(
+  kbId: string,
+  input: KnowledgeBaseInput,
+): Promise<KnowledgeBase> {
+  return patchJson<KnowledgeBase>(`/admin/kbs/${encodeURIComponent(kbId)}`, input)
+}
+
+/** 删除知识库：后端会同时 dropCollection，不可恢复 */
+export function deleteKnowledgeBase(kbId: string): Promise<void> {
+  return del(`/admin/kbs/${encodeURIComponent(kbId)}`)
+}
+
+// ---------------- 知识库文档（/api/admin/kbs/{kbId}/documents） ----------------
+
+export function listDocuments(kbId: string): Promise<DocumentMeta[]> {
+  return getJson<DocumentMeta[]>(`/admin/kbs/${encodeURIComponent(kbId)}/documents`)
+}
+
+export function uploadDocument(kbId: string, file: File): Promise<DocumentMeta> {
   const form = new FormData()
   form.append('file', file)
-  return postForm<DocumentMeta>('/admin/documents', form)
+  return postForm<DocumentMeta>(`/admin/kbs/${encodeURIComponent(kbId)}/documents`, form)
 }
 
-export function deleteDocument(id: string): Promise<void> {
-  return del(`/admin/documents/${encodeURIComponent(id)}`)
+export function deleteDocument(kbId: string, id: string): Promise<void> {
+  return del(`/admin/kbs/${encodeURIComponent(kbId)}/documents/${encodeURIComponent(id)}`)
 }
 
-export function clearDocuments(): Promise<void> {
-  return del('/admin/documents')
+export function clearDocuments(kbId: string): Promise<void> {
+  return del(`/admin/kbs/${encodeURIComponent(kbId)}/documents`)
 }
 
 // ---------------- 用户管理（/api/admin/users） ----------------

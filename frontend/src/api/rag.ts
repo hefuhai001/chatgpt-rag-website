@@ -1,7 +1,24 @@
-import { del, getJson, postEventStream, postForm } from './http'
+import { getJson, postEventStream } from './http'
+
+/**
+ * 知识库：一个知识库对应后端 Milvus 里的一个集合。
+ * embeddingModel 相同的知识库才能一起检索（不同模型的相似度分数不可比）。
+ */
+export interface KnowledgeBase {
+  id: string
+  name: string
+  collectionName: string
+  embeddingModel: string
+  vectorDim: number
+  description: string
+  docCount: number
+  createdAt: string
+}
 
 export interface DocumentMeta {
   id: string
+  /** 所属知识库 ID */
+  kbId: string
   fileName: string
   chunkCount: number
   sizeBytes: number
@@ -27,25 +44,22 @@ export interface StreamChatHandlers {
 
 export interface StreamChatOptions {
   sessionId?: string | null
+  /** 参与检索的知识库；为空表示使用默认知识库 */
+  kbIds?: string[]
   signal?: AbortSignal
 }
 
-export function listDocuments(): Promise<DocumentMeta[]> {
-  return getJson<DocumentMeta[]>('/rag/documents')
+/** 用户端可见的知识库列表 */
+export function listKnowledgeBases(): Promise<KnowledgeBase[]> {
+  return getJson<KnowledgeBase[]>('/rag/kbs')
 }
 
-export function uploadDocument(file: File): Promise<DocumentMeta> {
-  const form = new FormData()
-  form.append('file', file)
-  return postForm<DocumentMeta>('/rag/documents', form)
-}
-
-export function deleteDocument(id: string): Promise<void> {
-  return del(`/rag/documents/${encodeURIComponent(id)}`)
-}
-
-export function clearDocuments(): Promise<void> {
-  return del('/rag/documents')
+/**
+ * 文档列表：不传 kbId 时返回全部知识库的文档（侧边栏统计用）
+ */
+export function listDocuments(kbId?: string): Promise<DocumentMeta[]> {
+  const query = kbId ? `?kbId=${encodeURIComponent(kbId)}` : ''
+  return getJson<DocumentMeta[]>(`/rag/documents${query}`)
 }
 
 /**
@@ -60,7 +74,11 @@ export async function streamChat(
 ): Promise<void> {
   await postEventStream(
     '/rag/chat/stream',
-    { question, sessionId: options.sessionId },
+    {
+      question,
+      sessionId: options.sessionId,
+      kbIds: options.kbIds && options.kbIds.length > 0 ? options.kbIds : undefined,
+    },
     ({ event, data }) => {
       if (event === 'delta') {
         const payload = JSON.parse(data) as { content?: string }

@@ -74,6 +74,8 @@ export const useChatStore = defineStore('chat', () => {
   const loadingSessions = ref(false)
   /** 每收到一个增量片段自增，供视图滚动到底部 */
   const revision = ref(0)
+  /** 参与检索的知识库；空数组表示使用后端默认知识库 */
+  const selectedKbIds = ref<string[]>([])
 
   function reset() {
     messages.value = [welcome()]
@@ -172,7 +174,11 @@ export const useChatStore = defineStore('chat', () => {
           onDelta: (delta) => appendDelta(botId, delta),
           onDone: ({ refs }) => patch(botId, { refs: refs.length > 0 ? refs : undefined }),
         },
-        { sessionId: sessionId.value, signal: currentController.signal },
+        {
+          sessionId: sessionId.value,
+          kbIds: selectedKbIds.value.length > 0 ? [...selectedKbIds.value] : undefined,
+          signal: currentController.signal,
+        },
       )
 
       await loadSessions()
@@ -205,6 +211,14 @@ export const useChatStore = defineStore('chat', () => {
     await loadSessions()
   }
 
+  /** 切换某个知识库是否参与检索 */
+  function toggleKb(kbId: string) {
+    const next = new Set(selectedKbIds.value)
+    if (next.has(kbId)) next.delete(kbId)
+    else next.add(kbId)
+    selectedKbIds.value = [...next]
+  }
+
   return {
     messages,
     sending,
@@ -212,6 +226,8 @@ export const useChatStore = defineStore('chat', () => {
     sessions,
     loadingSessions,
     revision,
+    selectedKbIds,
+    toggleKb,
     send,
     stop,
     reset,
