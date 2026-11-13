@@ -1,5 +1,5 @@
 import { del, getJson, patchJson, postForm, postJson, putJson } from './http'
-import type { DocumentMeta, KnowledgeBase } from './rag'
+import type { DocumentMeta, KnowledgeBase, SuggestedQuestion } from './rag'
 
 /** 后台角色 */
 export interface RoleInfo {
@@ -68,6 +68,38 @@ export function deleteDocument(kbId: string, id: string): Promise<void> {
 
 export function clearDocuments(kbId: string): Promise<void> {
   return del(`/admin/kbs/${encodeURIComponent(kbId)}/documents`)
+}
+
+// ---------------- 推荐问题（/api/admin/suggested-questions） ----------------
+
+export interface SuggestedQuestionInput {
+  label: string
+  question: string
+  icon?: string
+  sortOrder?: number
+}
+
+/** 全部推荐问题（含已隐藏的） */
+export function listSuggestedQuestions(): Promise<SuggestedQuestion[]> {
+  return getJson<SuggestedQuestion[]>('/admin/suggested-questions')
+}
+
+export function createSuggestedQuestion(
+  input: SuggestedQuestionInput,
+): Promise<SuggestedQuestion> {
+  return postJson<SuggestedQuestion>('/admin/suggested-questions', input)
+}
+
+/** 局部更新：只传需要改的字段；enabled=false 即前台隐藏 */
+export function updateSuggestedQuestion(
+  id: string,
+  input: Partial<SuggestedQuestionInput> & { enabled?: boolean },
+): Promise<SuggestedQuestion> {
+  return patchJson<SuggestedQuestion>(`/admin/suggested-questions/${encodeURIComponent(id)}`, input)
+}
+
+export function deleteSuggestedQuestion(id: string): Promise<void> {
+  return del(`/admin/suggested-questions/${encodeURIComponent(id)}`)
 }
 
 // ---------------- 用户管理（/api/admin/users） ----------------

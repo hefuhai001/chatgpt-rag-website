@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 
 import AdminDocumentsPanel from '@/components/admin/AdminDocumentsPanel.vue'
 import AdminRolesPanel from '@/components/admin/AdminRolesPanel.vue'
+import AdminSuggestedQuestionsPanel from '@/components/admin/AdminSuggestedQuestionsPanel.vue'
 import AdminUsersPanel from '@/components/admin/AdminUsersPanel.vue'
 
 const panels = [
   { key: 'documents', label: '知识库文档', icon: 'folder-open', component: AdminDocumentsPanel },
+  { key: 'questions', label: '推荐问题', icon: 'help-circle', component: AdminSuggestedQuestionsPanel },
   { key: 'users', label: '用户管理', icon: 'users', component: AdminUsersPanel },
   { key: 'roles', label: '角色管理', icon: 'shield-check', component: AdminRolesPanel },
 ] as const

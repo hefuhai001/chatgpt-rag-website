@@ -70,6 +70,33 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
+-- 推荐问题（问答页"试试问"列表）：由后台动态维护，无需改代码重新部署
+-- enabled=0 时前台不展示；sort_order 越小越靠前，相同则按创建时间
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS rag_suggested_question
+(
+    id         VARCHAR(64)  NOT NULL COMMENT '问题 ID（UUID 或内置固定值）',
+    label      VARCHAR(64)  NOT NULL COMMENT '按钮展示文本（短标签）',
+    question   VARCHAR(512) NOT NULL COMMENT '点击后实际发送的问题',
+    icon       VARCHAR(64)  NOT NULL DEFAULT 'help-circle' COMMENT 'lucide 图标名',
+    sort_order INT          NOT NULL DEFAULT 0 COMMENT '排序值，越小越靠前',
+    enabled    TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '1 展示 / 0 隐藏',
+    created_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    updated_at DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    KEY idx_rag_suggested_question_sort (enabled, sort_order)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='问答页推荐问题';
+
+-- 内置默认问题（INSERT IGNORE：后台改过或删过之后重启不会被覆盖回来）
+INSERT IGNORE INTO rag_suggested_question (id, label, question, icon, sort_order, enabled)
+VALUES ('sq-1', '产品保修期', '产品保修期是多久？', 'shield-check', 10, 1),
+       ('sq-2', '退款流程', '如何申请退款？', 'rotate-ccw', 20, 1),
+       ('sq-3', '客服时间', '客服工作时间？', 'clock', 30, 1),
+       ('sq-4', '联系方式', '联系我们的方式', 'phone', 40, 1);
+
+-- ---------------------------------------------------------------------------
 -- 用户表
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS sys_user

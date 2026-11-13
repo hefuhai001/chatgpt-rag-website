@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 
+import { listSuggestedQuestions, type SuggestedQuestion } from '@/api/rag'
 import MarkdownMessage from '@/components/MarkdownMessage.vue'
 import { useChatStore } from '@/stores/chat'
 import { useDocumentsStore } from '@/stores/documents'
@@ -22,12 +23,16 @@ function toggleRefs(id: number) {
   expandedRefs.value = next
 }
 
-const quicks = [
-  { icon: 'shield-check', label: '产品保修期', text: '产品保修期是多久？' },
-  { icon: 'rotate-ccw', label: '退款流程', text: '如何申请退款？' },
-  { icon: 'clock', label: '客服时间', text: '客服工作时间？' },
-  { icon: 'phone', label: '联系方式', text: '联系我们的方式' },
-]
+/** "试试问"推荐问题：后台可配置，加载失败时整块隐藏 */
+const quicks = ref<SuggestedQuestion[]>([])
+
+async function loadQuicks() {
+  try {
+    quicks.value = await listSuggestedQuestions()
+  } catch {
+    quicks.value = []
+  }
+}
 
 async function scrollToBottom() {
   await nextTick()
@@ -50,7 +55,10 @@ watch(
   () => scrollToBottom(),
 )
 
-onMounted(scrollToBottom)
+onMounted(() => {
+  scrollToBottom()
+  loadQuicks()
+})
 </script>
 
 <template>
@@ -163,13 +171,13 @@ onMounted(scrollToBottom)
         </span>
       </div>
 
-      <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <div v-if="quicks.length" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <span class="text-[11px] text-slate-300">试试问</span>
         <button
           v-for="q in quicks"
-          :key="q.text"
+          :key="q.id"
           type="button"
-          @click="send(q.text)"
+          @click="send(q.question)"
           class="flex items-center gap-1 text-xs text-slate-400 transition hover:text-primary-600"
         >
           <span v-icon="q.icon" class="inline-flex h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full"></span>

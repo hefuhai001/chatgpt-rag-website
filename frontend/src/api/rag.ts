@@ -25,6 +25,20 @@ export interface DocumentMeta {
   uploadedAt: string
 }
 
+/** 问答页"试试问"推荐问题（后台可动态配置，enabled=0 的不会返回） */
+export interface SuggestedQuestion {
+  id: string
+  /** 按钮展示文本 */
+  label: string
+  /** 点击后实际发送的问题 */
+  question: string
+  /** lucide 图标名 */
+  icon: string
+  sortOrder: number
+  enabled: boolean
+  createdAt: string
+}
+
 /** 检索命中的知识库片段（后端已按相似度阈值过滤） */
 export interface RagRef {
   /** 来源文件名 */
@@ -52,6 +66,11 @@ export interface StreamChatOptions {
 /** 用户端可见的知识库列表 */
 export function listKnowledgeBases(): Promise<KnowledgeBase[]> {
   return getJson<KnowledgeBase[]>('/rag/kbs')
+}
+
+/** 问答页"试试问"的推荐问题（只返回启用的，已按排序值升序） */
+export function listSuggestedQuestions(): Promise<SuggestedQuestion[]> {
+  return getJson<SuggestedQuestion[]>('/rag/suggested-questions')
 }
 
 /**
