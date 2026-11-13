@@ -12,6 +12,7 @@ import {
   uploadDocument,
 } from '@/api/admin'
 import type { DocumentMeta, KnowledgeBase } from '@/api/rag'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useDocumentsStore } from '@/stores/documents'
 
 const documentsStore = useDocumentsStore()
@@ -32,6 +33,28 @@ const notice = ref<{ ok: boolean; text: string } | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const totalChunks = ref(0)
+
+/** 自定义确认框（替代原生 confirm）：askConfirm 挂起 Promise，等用户点按钮后 resolve */
+const confirmDialog = ref<{ title: string; description: string; confirmText: string } | null>(null)
+let confirmResolver: ((ok: boolean) => void) | null = null
+
+function askConfirm(options: { title: string; description: string; confirmText?: string }) {
+  confirmDialog.value = {
+    title: options.title,
+    description: options.description,
+    confirmText: options.confirmText ?? '删除',
+  }
+  return new Promise<boolean>((resolve) => {
+    confirmResolver = resolve
+  })
+}
+
+function settleConfirm(ok: boolean) {
+  confirmDialog.value = null
+  const resolve = confirmResolver
+  confirmResolver = null
+  resolve?.(ok)
+}
 
 const selectedKb = computed(
   () => knowledgeBases.value.find((kb) => kb.id === selectedKbId.value) ?? null,
@@ -132,13 +155,12 @@ async function removeKb(kb: KnowledgeBase) {
     notice.value = { ok: false, text: '至少保留一个知识库' }
     return
   }
-  if (
-    !confirm(
-      `确定删除知识库「${kb.name}」？\n该库的 Milvus 集合会被直接删除（dropCollection），${kb.docCount} 篇文档将永久丢失。`,
-    )
-  ) {
-    return
-  }
+  const confirmed = await askConfirm({
+    title: `确定删除知识库「${kb.name}」？`,
+    description: `该库的 Milvus 集合会被直接删除（dropCollection），${kb.docCount} 篇文档将永久丢失，且不可恢复。`,
+    confirmText: '删除知识库',
+  })
+  if (!confirmed) return
   try {
     await deleteKnowledgeBase(kb.id)
     if (selectedKbId.value === kb.id) selectedKbId.value = ''
@@ -180,9 +202,12 @@ async function upload(file: File) {
 }
 
 async function removeDocument(doc: DocumentMeta) {
-  if (!confirm(`确定删除《${doc.fileName}》？该文档的 ${doc.chunkCount} 个分块会从知识库中移除。`)) {
-    return
-  }
+  const confirmed = await askConfirm({
+    title: `确定删除《${doc.fileName}》？`,
+    description: `该文档的 ${doc.chunkCount} 个分块会从知识库中移除，且不可恢复。`,
+    confirmText: '删除文档',
+  })
+  if (!confirmed) return
   deletingId.value = doc.id
   try {
     await deleteDocument(doc.kbId, doc.id)
@@ -197,13 +222,12 @@ async function removeDocument(doc: DocumentMeta) {
 
 async function clearKnowledgeBase() {
   if (!documents.value.length || !selectedKb.value) return
-  if (
-    !confirm(
-      `确定清空知识库「${selectedKb.value.name}」？本库所有已入库文档都会从 Milvus 中删除，且不可恢复。`,
-    )
-  ) {
-    return
-  }
+  const confirmed = await askConfirm({
+    title: `确定清空知识库「${selectedKb.value.name}」？`,
+    description: `本库 ${documents.value.length} 篇文档会从 Milvus 中全部删除，且不可恢复。`,
+    confirmText: '清空本库',
+  })
+  if (!confirmed) return
   try {
     await clearDocuments(selectedKb.value.id)
     notice.value = { ok: true, text: '知识库已清空' }
@@ -473,5 +497,14 @@ onMounted(loadAll)
         </li>
       </ul>
     </section>
+
+    <ConfirmDialog
+      :open="confirmDialog !== null"
+      :title="confirmDialog?.title ?? ''"
+      :description="confirmDialog?.description ?? ''"
+      :confirm-text="confirmDialog?.confirmText ?? '删除'"
+      @confirm="settleConfirm(true)"
+      @cancel="settleConfirm(false)"
+    />
   </div>
 </template>
