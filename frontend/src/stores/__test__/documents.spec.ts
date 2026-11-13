@@ -26,6 +26,7 @@ const KB: KnowledgeBase = {
   vectorDim: 1024,
   description: '',
   docCount: 2,
+  chunkStrategy: '',
   createdAt: '2026-11-08T22:57:55.360+08:00',
 }
 

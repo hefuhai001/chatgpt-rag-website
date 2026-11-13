@@ -28,6 +28,25 @@ export interface AdminUser {
 export interface KnowledgeBaseInput {
   name: string
   description?: string
+  /** 分块策略：fixed / paragraph / semantic；空串表示跟随全局配置 */
+  chunkStrategy?: string
+}
+
+/** 分块策略元数据（后台知识库表单用） */
+export interface ChunkStrategyInfo {
+  code: string
+  label: string
+  description: string
+}
+
+export interface ChunkStrategyOptions {
+  /** 全局默认策略，知识库未配置时生效 */
+  global: string
+  strategies: ChunkStrategyInfo[]
+}
+
+export function listChunkStrategies(): Promise<ChunkStrategyOptions> {
+  return getJson<ChunkStrategyOptions>('/admin/chunk-strategies')
 }
 
 export function listKnowledgeBases(): Promise<KnowledgeBase[]> {

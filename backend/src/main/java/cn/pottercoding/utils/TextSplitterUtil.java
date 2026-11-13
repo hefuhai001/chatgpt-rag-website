@@ -75,9 +75,11 @@ public final class TextSplitterUtil {
     }
 
     /**
-     * 估算文本的 token 数（中文 1 字 1 token，其余 4 字符 1 token）
+     * 估算文本的 token 数（中文 1 字 1 token，其余 4 字符 1 token）。
+     * <p>
+     * public 供其他分块策略复用（见 {@code cn.pottercoding.service.chunk}）。
      */
-    static int estimateTokens(String text) {
+    public static int estimateTokens(String text) {
         if (text == null || text.isEmpty()) {
             return 0;
         }
@@ -93,8 +95,10 @@ public final class TextSplitterUtil {
     /**
      * 统一换行符、去掉行尾空白、把连续空行压成一个段落分隔。
      * 不做全文 trim，避免破坏表格行的对齐语义。
+     * <p>
+     * public 供其他分块策略复用。
      */
-    private static String normalize(String text) {
+    public static String normalize(String text) {
         String unified = text.replace("\r\n", "\n").replace('\r', '\n');
         StringBuilder sb = new StringBuilder(unified.length());
         int blankLines = 0;
@@ -187,8 +191,10 @@ public final class TextSplitterUtil {
     /**
      * 为每个块（除首块）前置上一块末尾约 overlapTokens 的内容。
      * 重叠部分尽量从句子/行边界开始，且合并后不得突破字节上限。
+     * <p>
+     * public 供其他分块策略复用。
      */
-    private static List<String> addOverlap(List<String> chunks, int overlapTokens) {
+    public static List<String> addOverlap(List<String> chunks, int overlapTokens) {
         List<String> result = new ArrayList<>(chunks.size());
         result.add(chunks.get(0));
         for (int i = 1; i < chunks.size(); i++) {
@@ -248,8 +254,10 @@ public final class TextSplitterUtil {
 
     /**
      * 按句末标点切句，保留标点；英文句点要求后面是空白或结尾，避免切开 1.5 / example.com
+     * <p>
+     * public 供其他分块策略复用（语义分块的切分粒度就是句子）。
      */
-    private static List<String> splitSentences(String text) {
+    public static List<String> splitSentences(String text) {
         List<String> sentences = new ArrayList<>();
         int start = 0;
         for (int i = 0; i < text.length(); i++) {
@@ -290,8 +298,10 @@ public final class TextSplitterUtil {
 
     /**
      * 没有句读的超长文本：按字符累计，硬切到预算内（同时受字节上限约束）
+     * <p>
+     * public 供其他分块策略复用。
      */
-    private static List<String> hardSplit(String text, int budget) {
+    public static List<String> hardSplit(String text, int budget) {
         List<String> pieces = new ArrayList<>();
         int start = 0;
         while (start < text.length()) {
@@ -322,8 +332,10 @@ public final class TextSplitterUtil {
 
     /**
      * 标题判定：单行、足够短、无句末标点，且符合常见的章节编号样式
+     * <p>
+     * public 供其他分块策略复用。
      */
-    private static boolean isHeading(String text) {
+    public static boolean isHeading(String text) {
         if (text.contains("\n") || text.length() > HEADING_MAX_LENGTH) {
             return false;
         }
@@ -345,8 +357,10 @@ public final class TextSplitterUtil {
 
     /**
      * 是否同时满足 token 预算与字节上限
+     * <p>
+     * public 供其他分块策略复用。
      */
-    private static boolean fits(String text, int budget) {
+    public static boolean fits(String text, int budget) {
         return estimateTokens(text) <= budget && utf8Length(text) <= MAX_CHUNK_BYTES;
     }
 

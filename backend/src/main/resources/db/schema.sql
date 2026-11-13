@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS rag_knowledge_base
     vector_dim      INT          NOT NULL COMMENT '向量维度',
     description     VARCHAR(255) NOT NULL DEFAULT '' COMMENT '说明',
     doc_count       INT          NOT NULL DEFAULT 0 COMMENT '文档数（冗余统计，读接口会实算）',
+    chunk_strategy  VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '分块策略：fixed/paragraph/semantic，空串跟随全局',
     created_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
     updated_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
     PRIMARY KEY (id),
@@ -23,6 +24,22 @@ CREATE TABLE IF NOT EXISTS rag_knowledge_base
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='知识库登记表';
+
+-- ---------------------------------------------------------------------------
+-- 旧库升级：补 rag_knowledge_base.chunk_strategy 列（空串表示跟随全局配置）
+-- MySQL 8 不支持 ADD COLUMN IF NOT EXISTS，用 information_schema 判断保证幂等
+-- ---------------------------------------------------------------------------
+SET @chunk_col := (SELECT COUNT(*)
+                   FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE()
+                     AND TABLE_NAME = 'rag_knowledge_base'
+                     AND COLUMN_NAME = 'chunk_strategy');
+SET @ddl := IF(@chunk_col = 0,
+               'ALTER TABLE rag_knowledge_base ADD COLUMN chunk_strategy VARCHAR(16) NOT NULL DEFAULT '''' COMMENT ''分块策略：fixed/paragraph/semantic，空串跟随全局'' AFTER doc_count',
+               'DO 0');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- 已入库文档登记表（Milvus 只存向量，无法枚举"有哪些文档"，因此单独用 MySQL 维护）
 -- 文件名唯一性从"全局唯一"收敛为"知识库内唯一"

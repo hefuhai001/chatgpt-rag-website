@@ -35,22 +35,26 @@ public class AdminKbController {
     }
 
     /**
-     * 新建知识库：请求体 {"name":"产品手册","description":"可选"}
+     * 新建知识库：请求体 {"name":"产品手册","description":"可选","chunkStrategy":"可选"}
+     * chunkStrategy 取 fixed / paragraph / semantic，不传表示跟随全局 rag.chunk-strategy
      */
     @PostMapping
     public KnowledgeBase create(@RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> payload = body == null ? Map.of() : body;
-        return kbService.create(asText(payload.get("name")), asText(payload.get("description")));
+        return kbService.create(asText(payload.get("name")), asText(payload.get("description")),
+                asText(payload.get("chunkStrategy")));
     }
 
     /**
-     * 修改展示名与说明（集合名不可改）
+     * 修改展示名、说明与分块策略（集合名不可改）。
+     * 分块策略变更只对之后上传的文档生效，已入库文档需要重新上传才会重算。
      */
     @PatchMapping("/{kbId}")
     public KnowledgeBase update(@PathVariable String kbId,
                                 @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> payload = body == null ? Map.of() : body;
-        return kbService.update(kbId, asText(payload.get("name")), asText(payload.get("description")));
+        return kbService.update(kbId, asText(payload.get("name")), asText(payload.get("description")),
+                asText(payload.get("chunkStrategy")));
     }
 
     /**

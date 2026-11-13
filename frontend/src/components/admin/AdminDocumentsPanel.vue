@@ -6,10 +6,12 @@ import {
   createKnowledgeBase,
   deleteDocument,
   deleteKnowledgeBase,
+  listChunkStrategies,
   listDocuments,
   listKnowledgeBases,
   updateKnowledgeBase,
   uploadDocument,
+  type ChunkStrategyInfo,
 } from '@/api/admin'
 import type { DocumentMeta, KnowledgeBase } from '@/api/rag'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -22,6 +24,12 @@ const selectedKbId = ref('')
 const loadingKbs = ref(false)
 const newKbName = ref('')
 const creatingKb = ref(false)
+
+/** 分块策略选项与全局默认策略（知识库未配置时生效） */
+const chunkStrategies = ref<ChunkStrategyInfo[]>([])
+const globalChunkStrategy = ref('fixed')
+/** 新建知识库时选择的策略，空串表示跟随全局 */
+const newKbStrategy = ref('')
 
 const documents = ref<DocumentMeta[]>([])
 const loading = ref(false)
@@ -94,6 +102,23 @@ async function loadAll() {
   }
 }
 
+/** 分块策略下拉数据（失败不影响页面其它功能） */
+async function loadStrategies() {
+  try {
+    const options = await listChunkStrategies()
+    chunkStrategies.value = options.strategies ?? []
+    globalChunkStrategy.value = options.global || 'fixed'
+  } catch {
+    chunkStrategies.value = []
+  }
+}
+
+/** 显示用的策略名：空串表示跟随全局 */
+function strategyLabel(code: string) {
+  if (!code) return `跟随全局（${globalChunkStrategy.value}）`
+  return chunkStrategies.value.find((item) => item.code === code)?.label ?? code
+}
+
 async function loadDocuments() {
   if (!selectedKbId.value) {
     documents.value = []
@@ -124,7 +149,10 @@ async function createKb() {
   creatingKb.value = true
   notice.value = null
   try {
-    const created = await createKnowledgeBase({ name })
+    const created = await createKnowledgeBase({
+      name,
+      chunkStrategy: newKbStrategy.value || undefined,
+    })
     newKbName.value = ''
     selectedKbId.value = created.id
     notice.value = { ok: true, text: `知识库「${created.name}」已创建` }
@@ -168,6 +196,24 @@ async function removeKb(kb: KnowledgeBase) {
     await loadAll()
   } catch (e) {
     notice.value = { ok: false, text: e instanceof Error ? e.message : '删除失败' }
+  }
+}
+
+/** 切换分块策略：只影响之后上传的文档，已入库分块不会重算 */
+async function changeKbStrategy(kb: KnowledgeBase, event: Event) {
+  const code = (event.target as HTMLSelectElement).value
+  if (code === kb.chunkStrategy) return
+  try {
+    await updateKnowledgeBase(kb.id, {
+      name: kb.name,
+      description: kb.description,
+      chunkStrategy: code,
+    })
+    notice.value = { ok: true, text: `「${kb.name}」分块策略已切换为 ${strategyLabel(code)}，重新上传文档后生效` }
+  } catch (e) {
+    notice.value = { ok: false, text: e instanceof Error ? e.message : '切换分块策略失败' }
+  } finally {
+    await loadAll()
   }
 }
 
@@ -262,7 +308,10 @@ function formatTime(iso: string) {
   )
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  loadStrategies()
+  loadAll()
+})
 </script>
 
 <template>
@@ -333,6 +382,16 @@ onMounted(loadAll)
           class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-500/15"
           @keydown.enter="createKb"
         />
+        <select
+          v-model="newKbStrategy"
+          class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 outline-none transition focus:border-primary-400 focus:ring-4 focus:ring-primary-500/15"
+          title="分块策略：决定上传文档如何切块；留空表示跟随全局配置"
+        >
+          <option value="">跟随全局（{{ globalChunkStrategy }}）</option>
+          <option v-for="item in chunkStrategies" :key="item.code" :value="item.code">
+            {{ item.label }}
+          </option>
+        </select>
         <button
           type="button"
           :disabled="!newKbName.trim() || creatingKb"
@@ -348,6 +407,24 @@ onMounted(loadAll)
         当前知识库：{{ selectedKb.name }} · 集合 {{ selectedKb.collectionName }} ·
         模型 {{ selectedKb.embeddingModel }} · {{ selectedKb.vectorDim }} 维
       </p>
+
+      <div
+        v-if="selectedKb"
+        class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400"
+      >
+        <span>分块策略</span>
+        <select
+          :value="selectedKb.chunkStrategy"
+          class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 outline-none transition focus:border-primary-400"
+          @change="changeKbStrategy(selectedKb, $event)"
+        >
+          <option value="">跟随全局（{{ globalChunkStrategy }}）</option>
+          <option v-for="item in chunkStrategies" :key="item.code" :value="item.code">
+            {{ item.label }}
+          </option>
+        </select>
+        <span class="text-slate-300">仅对之后上传的文档生效，已入库文档需重新上传</span>
+      </div>
     </section>
 
     <!-- 上传文档 -->

@@ -3,6 +3,7 @@ package cn.pottercoding.service;
 import cn.pottercoding.entity.KnowledgeBaseEntity;
 import cn.pottercoding.model.KnowledgeBase;
 import cn.pottercoding.repository.KnowledgeBaseRepository;
+import cn.pottercoding.service.chunk.ChunkStrategyName;
 import cn.pottercoding.utils.MilvusUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -88,10 +89,20 @@ public class KbService {
     }
 
     /**
-     * 新建知识库：先在 Milvus 建集合，成功后再落库；落库失败时回滚集合，避免产生孤儿集合
+     * 新建知识库（分块策略跟随全局配置）
      */
     @Transactional
     public KnowledgeBase create(String name, String description) {
+        return create(name, description, null);
+    }
+
+    /**
+     * 新建知识库：先在 Milvus 建集合，成功后再落库；落库失败时回滚集合，避免产生孤儿集合
+     *
+     * @param chunkStrategy 分块策略，null / 空串表示跟随全局
+     */
+    @Transactional
+    public KnowledgeBase create(String name, String description, String chunkStrategy) {
         String kbName = requireName(name);
         if (kbRepository.existsByName(kbName)) {
             throw new IllegalArgumentException("知识库名称已存在：" + kbName);
@@ -112,6 +123,7 @@ public class KbService {
         entity.setVectorDim(vectorDim);
         entity.setDescription(description == null ? "" : description.trim());
         entity.setDocCount(0);
+        entity.setChunkStrategy(ChunkStrategyName.normalize(chunkStrategy));
 
         try {
             // flush 立即暴露唯一键冲突，才能在同一次调用里回滚刚建好的集合
@@ -128,6 +140,17 @@ public class KbService {
      */
     @Transactional
     public KnowledgeBase update(String kbId, String name, String description) {
+        return update(kbId, name, description, null);
+    }
+
+    /**
+     * 修改展示名、说明与分块策略（集合名不可改）。
+     * 策略变更只影响之后上传的文档，已入库分块不会重算。
+     *
+     * @param chunkStrategy null 表示不修改，空串表示改回跟随全局
+     */
+    @Transactional
+    public KnowledgeBase update(String kbId, String name, String description, String chunkStrategy) {
         KnowledgeBaseEntity entity = requireEntity(kbId);
         if (name != null && !name.isBlank()) {
             String kbName = requireName(name);
@@ -138,6 +161,9 @@ public class KbService {
         }
         if (description != null) {
             entity.setDescription(description.trim());
+        }
+        if (chunkStrategy != null) {
+            entity.setChunkStrategy(ChunkStrategyName.normalize(chunkStrategy));
         }
         kbRepository.save(entity);
         return entity.toModel((int) documentRegistry.count(entity.getId()));
@@ -181,6 +207,7 @@ public class KbService {
         entity.setVectorDim(defaultVectorDim);
         entity.setDescription("升级前已有的数据");
         entity.setDocCount(0);
+        entity.setChunkStrategy("");
         kbRepository.save(entity);
     }
 

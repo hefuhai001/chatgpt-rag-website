@@ -55,6 +55,13 @@ public class KnowledgeBaseEntity {
     @Column(name = "doc_count", nullable = false)
     private int docCount;
 
+    /**
+     * 分块策略：fixed / paragraph / semantic，空串表示跟随全局 rag.chunk-strategy。
+     * 只影响之后上传的文档，已入库的分块不会重算。
+     */
+    @Column(name = "chunk_strategy", length = 16, nullable = false)
+    private String chunkStrategy = "";
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -72,6 +79,7 @@ public class KnowledgeBaseEntity {
                 vectorDim,
                 description,
                 actualDocCount,
+                chunkStrategy == null ? "" : chunkStrategy,
                 TimeUtil.toIsoString(createdAt));
     }
 }

@@ -12,6 +12,8 @@ export interface KnowledgeBase {
   vectorDim: number
   description: string
   docCount: number
+  /** 分块策略：fixed / paragraph / semantic；空串表示跟随全局配置 */
+  chunkStrategy: string
   createdAt: string
 }
 

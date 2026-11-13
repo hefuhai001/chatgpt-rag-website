@@ -6,6 +6,7 @@ import cn.pottercoding.model.ChatSession;
 import cn.pottercoding.model.KnowledgeBase;
 import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.model.RagRef;
+import cn.pottercoding.service.chunk.ChunkingService;
 import cn.pottercoding.utils.MilvusUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class RagServiceTest {
     private static final String KB_ID = "kb-1";
 
     private static final KnowledgeBase KB = new KnowledgeBase(
-            KB_ID, "默认知识库", "pdf_rag_collection", "text-embedding-v4", 1024, "", 3, null);
+            KB_ID, "默认知识库", "pdf_rag_collection", "text-embedding-v4", 1024, "", 3, "", null);
 
     @Mock
     private ChatClient chatClient;
@@ -60,12 +61,15 @@ class RagServiceTest {
     @Mock
     private KbService kbService;
 
+    @Mock
+    private ChunkingService chunkingService;
+
     private RagService ragService;
 
     @BeforeEach
     void setUp() {
         ragService = new RagService(chatClient, embeddingClient, milvusUtil,
-                documentRegistry, chatHistoryService, kbService);
+                documentRegistry, chatHistoryService, kbService, chunkingService);
         // 默认知识库解析（多数用例都会走）
         lenient().when(kbService.defaultKbId()).thenReturn(KB_ID);
         lenient().when(kbService.require(anyString())).thenReturn(KB);
@@ -136,7 +140,7 @@ class RagServiceTest {
     @Test
     void searchAcross_searchesEverySelectedKnowledgeBaseAndMergesByScore() {
         KnowledgeBase second = new KnowledgeBase(
-                "kb-2", "产品手册", "kb_2", KB.embeddingModel(), 1024, "", 2, null);
+                "kb-2", "产品手册", "kb_2", KB.embeddingModel(), 1024, "", 2, "", null);
         when(kbService.require("kb-2")).thenReturn(second);
         when(embeddingClient.embed(anyString(), anyString(), anyInt())).thenReturn(List.of(0.1f));
         when(milvusUtil.search(eq(KB.collectionName()), any()))
@@ -155,7 +159,7 @@ class RagServiceTest {
     @Test
     void searchAcross_skipsEmptyKnowledgeBaseWithoutEmbedding() {
         KnowledgeBase empty = new KnowledgeBase(
-                "kb-empty", "空库", "kb_empty", "text-embedding-v4", 1024, "", 0, null);
+                "kb-empty", "空库", "kb_empty", "text-embedding-v4", 1024, "", 0, "", null);
         when(kbService.require("kb-empty")).thenReturn(empty);
 
         assertThat(ragService.searchAcross(List.of("kb-empty"), "问题")).isEmpty();

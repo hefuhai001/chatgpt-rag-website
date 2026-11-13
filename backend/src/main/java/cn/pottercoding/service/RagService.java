@@ -7,6 +7,8 @@ import cn.pottercoding.model.DocumentMeta;
 import cn.pottercoding.model.KnowledgeBase;
 import cn.pottercoding.model.RagAnswer;
 import cn.pottercoding.model.RagRef;
+import cn.pottercoding.service.chunk.ChunkOptions;
+import cn.pottercoding.service.chunk.ChunkingService;
 import cn.pottercoding.utils.MilvusUtil;
 import cn.pottercoding.utils.PdfReaderUtil;
 import cn.pottercoding.utils.TextSplitterUtil;
@@ -52,6 +54,11 @@ public class RagService {
     private final KbService kbService;
 
     /**
+     * 分块策略路由（按知识库配置 → 全局配置 → fixed 降级）
+     */
+    private final ChunkingService chunkingService;
+
+    /**
      * 每个分块的 token 预算，见 application.yml 的 rag.chunk-size-tokens
      */
     @Value("${rag.chunk-size-tokens:400}")
@@ -77,7 +84,10 @@ public class RagService {
         KnowledgeBase kb = kbService.require(kbId);
 
         String pdfText = PdfReaderUtil.readPdfToString(in);
-        List<String> chunks = TextSplitterUtil.splitText(pdfText, chunkSizeTokens, chunkOverlapRatio);
+        // 分块策略：知识库自己配置的优先，空则跟随全局 rag.chunk-strategy，异常自动回退 fixed
+        List<String> chunks = chunkingService.split(pdfText, kb.chunkStrategy(),
+                new ChunkOptions(chunkSizeTokens, chunkOverlapRatio,
+                        kb.embeddingModel(), kb.vectorDim()));
         if (chunks.isEmpty()) {
             throw new IllegalArgumentException("未能从 PDF 中解析出文本内容");
         }

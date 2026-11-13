@@ -57,10 +57,29 @@ auth:
 
 # 文档分块（上传时生效；修改后需要重新上传文档，否则新旧分块会混在一起）
 rag:
+  # 全局分块策略：fixed（兜底）/ paragraph（段落）/ semantic（语义）
+  # 单个知识库可在后台覆盖；知识库没配时用这里的值。策略执行失败会自动回退 fixed。
+  chunk-strategy: ${RAG_CHUNK_STRATEGY:fixed}
   # 每块 token 预算：中文约等于字数，英文约 4 字符 1 token
   chunk-size-tokens: ${RAG_CHUNK_SIZE_TOKENS:400}
   # 相邻块重叠比例，建议 0.10~0.15；0 表示不重叠
   chunk-overlap-ratio: ${RAG_CHUNK_OVERLAP_RATIO:0.12}
+  # 段落分块参数
+  paragraph:
+    # 是否把所属标题拼到块开头（正文只有"3 年"时靠标题补语义）
+    include-heading: ${RAG_PARAGRAPH_INCLUDE_HEADING:true}
+    # 相邻段落合并的 token 下限：当前块小于该值才继续并段，避免拼出跨主题的大块
+    min-chunk-tokens: ${RAG_PARAGRAPH_MIN_CHUNK_TOKENS:120}
+  # 语义分块参数（入库时会额外调用向量模型，句子越多越慢）
+  semantic:
+    # 断点比例：取相邻句子相似度最低的这一比例位置作为切分阈值
+    breakpoint-percentile: ${RAG_SEMANTIC_BREAKPOINT_PERCENTILE:0.1}
+    # 相似度窗口平滑半径，0 表示不平滑
+    window-size: ${RAG_SEMANTIC_WINDOW_SIZE:1}
+    # 块最小 token 数，低于该值遇到断点也不切
+    min-chunk-tokens: ${RAG_SEMANTIC_MIN_CHUNK_TOKENS:120}
+    # 句子数超过该值直接回退固定分块，控制入库耗时与调用成本
+    max-sentences: ${RAG_SEMANTIC_MAX_SENTENCES:2000}
 
 # Milvus 配置
 milvus:
