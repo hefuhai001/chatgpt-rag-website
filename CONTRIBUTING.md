@@ -48,7 +48,7 @@ cd ../frontend && pnpm install && pnpm dev
 | 命令 | 作用 |
 | ---- | ---- |
 | `pnpm dev` | 开发服务器（5173，`/api` 代理到 8080） |
-| `pnpm test:unit` | Vitest 单测 / 组件测试（50 个用例） |
+| `pnpm test:unit` | Vitest 单测 / 组件测试（246 个用例，24 个 spec 文件） |
 | `pnpm test:unit:watch` | watch 模式 |
 | `pnpm test:e2e` | Playwright 冒烟（首次需 `npx playwright install`） |
 | `pnpm lint` | oxlint + eslint（带 `--fix`） |

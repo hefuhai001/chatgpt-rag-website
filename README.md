@@ -205,7 +205,7 @@ docker compose --profile build run --rm frontend-build   # → frontend/dist
 # 后端（69 个用例，不依赖 Milvus / MySQL / Key）
 cd backend && mvn test
 
-# 前端单元 / 组件测试（50 个用例）
+# 前端单元 / 组件测试（246 个用例）
 cd frontend && pnpm test:unit
 
 # 前端 E2E 冒烟（首次需 npx playwright install）
