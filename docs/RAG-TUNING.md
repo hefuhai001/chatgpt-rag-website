@@ -102,10 +102,14 @@ token 换算是近似值：中日韩字符 1 字 ≈ 1 token，其余字符 4 �
 
 ## 6. 向量维度与集合
 
-- `EMBEDDING_DIMENSIONS` 与 `milvus.vector-dim` 必须一致，默认都是 1024
-- 改维度不会自动迁移：`ensureCollection()` 只校验 `source` 字段。正确做法是
-  `DELETE /api/rag/documents`（清空数据）→ 用 Attu（:8000）删除集合 → 重启后端重建 → 重新上传文档
-- 换 Embedding 模型（如换成 1536 维的模型）属于破坏性变更，务必同步改维度并重建
+- 一个知识库一个 Milvus 集合，维度与模型记录在 `rag_knowledge_base`（建库时取自
+  `milvus.vector-dim` 与 `embedding.model`），**建库后不可改**
+- 新建知识库时 `EMBEDDING_DIMENSIONS` 与 `milvus.vector-dim` 应保持一致（默认 1024）；
+  已有的库不受后续配置变更影响，因为它们各自记录了自己的维度
+- 换 Embedding 模型或维度属于破坏性变更：新建一个知识库（用新配置）→ 重新上传文档 →
+  确认无误后删除旧库（`DELETE /api/admin/kbs/{kbId}`，会 `dropCollection`）
+- 只想清空数据：`DELETE /api/admin/kbs/{kbId}/documents`（保留集合与知识库登记）
+- 不要直接在 Attu 里删集合：`rag_knowledge_base` 仍有登记时，下次使用会自动重建空集合
 
 ## 7. Prompt 与兜底
 

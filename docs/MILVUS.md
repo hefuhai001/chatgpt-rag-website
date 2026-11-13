@@ -3,6 +3,8 @@
 Milvus 单机版（etcd + MinIO + Milvus + Attu）的编排已并入**仓库根目录的 `docker-compose.yml`**，
 本文说明服务组成、凭据、数据卷与故障恢复，不再有独立的 compose 与 `.env`。
 
+库 / 集合 / 分区三个概念的含义，以及「多知识库」该怎么设计，见 [MULTI-KB](MULTI-KB.md)。
+
 ## 服务组成
 
 | 容器 | 镜像 | 端口 | 作用 |
@@ -96,7 +98,8 @@ docker compose up -d          # 重新启动，Milvus 会自动重建 a-bucket �
 docker exec milvus-minio ls /minio_data     # 应能看到 a-bucket
 ```
 
-然后重启后端，`MilvusUtil.ensureCollection()` 会自动重建 `pdf_rag_collection`，重新上传文档即可。
+然后重启后端，首次使用该知识库（上传文档或发起问答）时 `MilvusUtil.ensureCollection()` 会按登记表
+自动重建对应集合，重新上传文档即可。知识库登记还在 `rag_knowledge_base` 表里，不会因为清空 Milvus 而丢失。
 
 > 清空知识库请使用前端「文档管理 → 清空」或 `DELETE /api/rag/documents`，不要动 MinIO。
 
