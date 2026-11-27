@@ -52,6 +52,7 @@ chatgpt-rag-website/
 
 | 文档 | 内容 |
 | ---- | ---- |
+| [docs/RUNNING.md](docs/RUNNING.md) | **本地怎么跑**：环境自检、`.env` 必填项、起 Milvus / 后端 / 前端的完整命令、启动报错对照表 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块分层、上传与流式问答时序、SSE 事件协议、存储职责、设计取舍与已知边界 |
 | [docs/MULTI-KB.md](docs/MULTI-KB.md) | Milvus 库/集合/分区概念对照，多知识库的隔离选型、schema 与元数据设计、改造顺序与坑位 |
 | [docs/RAG-TUNING.md](docs/RAG-TUNING.md) | 分块/维度/topK/相似度阈值调优，召回评估方法与常见问题 |
@@ -92,7 +93,7 @@ frontend (5173)  ──/api──▶  backend (8080)  ──▶  Milvus (19530)
 
 1. **JDK 17+**、**Maven**、**Node 22+**、**pnpm**
 2. **Docker**（运行 Milvus，WSL 或本机均可）
-3. **MySQL 8+**（本地 3306，库不存在会自动创建）
+3. **MySQL 8+**（本地 3306，库不存在会自动创建；也可用 compose 自带的 `mysql` 服务）
 4. **API Key**：DeepSeek（对话）、阿里云百炼（向量化）
 
 ### 第一步：配置并启动依赖
@@ -103,8 +104,11 @@ frontend (5173)  ──/api──▶  backend (8080)  ──▶  Milvus (19530)
 cp .env.example .env      # Windows: copy .env.example .env
 # 填入 MYSQL_PASSWORD、DEEPSEEK_API_KEY、EMBEDDING_API_KEY、MINIO_ROOT_PASSWORD
 
-docker compose up -d      # 只启动 etcd / MinIO / Milvus / Attu（应用有 profile，不会启动）
+docker compose up -d      # 启动 MySQL / etcd / MinIO / Milvus / Attu（应用有 profile，不会启动）
 ```
+
+> 没有 Docker、或 `mvn spring-boot:run` 报 `无法连接 Milvus ... Connection refused` 时，
+> 按 [docs/RUNNING.md](docs/RUNNING.md) 处理：装 Docker 起向量库，或直接改 `.env` 接云 Milvus。
 
 详见 [docs/MILVUS.md](docs/MILVUS.md)（含凭据、健康检查、数据卷说明、故障恢复）。
 
@@ -136,8 +140,8 @@ pnpm dev
 
 | 动作 | 命令 | 启动的服务 |
 | ---- | ---- | ---------- |
-| 开发 | `docker compose up -d` | etcd / MinIO / Milvus / Attu，前后端本地跑 |
-| 上线 | `docker compose --profile app up -d` | 上面四个 + 后端 + Nginx 前端 |
+| 开发 | `docker compose up -d` | MySQL / etcd / MinIO / Milvus / Attu，前后端本地跑 |
+| 上线 | `docker compose --profile app up -d` | 上面五个 + 后端 + Nginx 前端 |
 | 打包 | `docker compose --profile build run --rm backend-build`<br>`docker compose --profile build run --rm frontend-build` | 只跑构建容器 |
 
 WSL / Linux 上还可以用 Makefile：`make dev`、`make up`、`make build`、`make down`。
@@ -192,7 +196,7 @@ docker compose --profile build run --rm frontend-build   # → frontend/dist
 | 前端 dev server | 5173 | `pnpm dev` |
 | 前端容器（Nginx） | 8081 | `docker compose --profile app up -d` 后访问，取 `.env` 的 `FRONTEND_PORT` |
 | 后端 | 8080 | `mvn spring-boot:run`，接口文档 `/doc.html`；容器端口取 `BACKEND_PORT` |
-| MySQL | 3306 | 宿主机实例 |
+| MySQL | 3306 | compose 的 `mysql` 服务；与本机已有实例冲突时二选一 |
 | Milvus | 19530 / 9091 | gRPC / 健康检查 |
 | MinIO | 9000 / 9001 | API / 控制台（凭据见根目录 `.env`） |
 | Attu | 8000 | Milvus 可视化管理 |

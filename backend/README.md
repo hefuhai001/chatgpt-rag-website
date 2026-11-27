@@ -101,6 +101,8 @@ mvn spring-boot:run
 - 接口文档：<http://localhost:8080/doc.html>
 - 启动时会自动：建库建表（`db/schema.sql`）、探测 Milvus 连通性、保证「默认知识库」登记存在；
   集合按需创建（新建知识库时建，或首次使用某库时懒加载），启动不会全量 ensure 所有集合
+- 启动阶段就要连 Milvus：报 `无法连接 Milvus ... Connection refused` 说明 19530 没有服务，
+  先起向量库；完整步骤与报错对照见 [../docs/RUNNING.md](../docs/RUNNING.md)
 
 ### 打包与容器运行
 
@@ -272,6 +274,12 @@ mvn test       # 105 个用例，不依赖 Milvus / MySQL / API Key
 
 ## 常见问题
 
+### 启动直接失败：`无法连接 Milvus ... Connection refused ... :19530`
+
+后端在 `MilvusUtil.init()` 里做启动连通性探测，Milvus 没起就拒绝启动。先在仓库根目录执行
+`docker compose up -d`，等 `docker compose ps` 中 milvus 变为 `healthy` 再启动后端；不用 Docker 时可改
+`.env` 的 `MILVUS_URI` / `MILVUS_TOKEN` 指向云上实例。完整排查见 `../docs/RUNNING.md`。
+
 ### 上传/问答返回 500，日志里有 `Invocation of init method failed`（milvusUtil）
 
 Milvus 挂了或 MinIO 的桶被删除，见 `../docs/MILVUS.md` 的「不要删除 a-bucket」。
@@ -293,6 +301,7 @@ Spring Boot 3.4 / Spring Framework 6.2 需要 Jackson 2.18+。不要在 `pom.xml
 
 ## 相关文档
 
+- [../docs/RUNNING.md](../docs/RUNNING.md)：本地运行步骤与启动报错对照
 - [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)：分层、时序、SSE 协议与设计取舍
 - [../docs/RAG-TUNING.md](../docs/RAG-TUNING.md)：分块、topK、相似度阈值调优
 - [../docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md)：部署与环境变量
