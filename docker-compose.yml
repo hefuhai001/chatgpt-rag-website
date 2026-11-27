@@ -40,6 +40,32 @@ services:
     networks:
       - rag-net
 
+  # MySQL 服务
+  mysql:
+    image: mysql:8.0.45
+    container_name: milvus-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      # 与后端共用 .env 里的一组凭据，不在此处写默认密码
+      MYSQL_ROOT_PASSWORD: "${MYSQL_PASSWORD:?请在根目录 .env 中设置 MYSQL_PASSWORD}"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-db_chatgpt_rag}         # 初始化数据库
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - mysql_data:/var/lib/mysql  # 数据持久化
+    command: --default-authentication-plugin=mysql_native_password  # 兼容旧客户端
+    # 健康检查：mysqladmin ping 走 TCP 并带上 root 密码，认证通过才算就绪。
+    # $$ 是 compose 的转义，容器内实际执行时取环境变量 MYSQL_ROOT_PASSWORD。
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # 首次启动要初始化数据目录，给足冷启动时间，避免被误判为失败
+      start_period: 30s
+    networks:
+      - rag-net
+
   minio:
     image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
     container_name: milvus-minio
@@ -193,11 +219,14 @@ services:
 volumes:
   # 显式指定卷名，与此前独立部署时创建的卷名保持一致，升级不丢已有数据
   etcd_data:
-    name: milvus_etcd_data
+    name: rag_etcd_data
   minio_data:
-    name: milvus_minio_data
+    name: rag_minio_data
   milvus_data:
-    name: milvus_milvus_data
+    name: rag_milvus_data
+  # MySQL 数据卷；docker compose down -v 会连同业务库一起删除
+  mysql_data:
+    name: rag_mysql_data
   # 构建缓存沿用旧卷名，避免重新下载依赖
   m2-repo:
     name: rag-build_m2-repo
